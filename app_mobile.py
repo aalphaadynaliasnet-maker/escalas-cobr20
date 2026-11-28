@@ -286,7 +286,23 @@ def contar_repousos_escala(dados, max_os):
             for t in tipos:
                 pares.add((d, t))
     return pares
-
+def expandir(regra):
+    pares = set()
+    for b in str(regra).split():
+        m = re.match(r'^([0-9\.]+)([NVFS]*)$', b)
+        if not m:
+            continue
+        dt, tt = m.groups()
+        tipos = list(tt) if tt else ['N', 'V', 'F', 'S']
+        if '..' in dt:
+            partes = dt.split('..')
+            dias = range(int(partes[0]), int(partes[1]) + 1)
+        else:
+            dias = [int(dt)]
+        for d in dias:
+            for t in tipos:
+                pares.add((d, t))
+    return pares
 def calcular_semanas_detalhado(dados, data_ini_str, max_os):
     regras_os = {os_n: [] for os_n in range(1, max_os + 1)}
     for os_n in range(1, max_os + 1):
