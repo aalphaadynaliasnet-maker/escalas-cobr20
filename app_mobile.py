@@ -278,8 +278,44 @@ def identificar_deposito(texto, sede_sigla):
 def ler_ficheiro_carregado(uploaded_file):
     nome, bytes_data = uploaded_file.name.lower(), uploaded_file.read()
     meta = {"Escala": "ORV CP", "Deposito": "NACIONAL", "Sede": "COB"}
-    if nome.endswith(".pdf"):
+        if nome.endswith(".pdf"):
         todas_linhas = []
+        lista_sf_pdf = []
+        with pdfplumber.open(io.BytesIO(bytes_data)) as pdf:
+            txt1 = next(iter(pdf.pages)).extract_text() or ""
+            m_esc = re.search(r'\b([A-Z]{3}R\d{2})\b', txt1)
+            if m_esc:
+                meta["Escala"] = m_esc.group(1)
+                meta["Sede"] = m_esc.group(1)[:3]
+            meta["Deposito"] = identificar_deposito(txt1, meta["Sede"])
+            for pagina in pdf.pages:
+                palavras = pagina.extract_words() or []
+                x_s, x_f = None, None
+                for w in palavras:
+                    t = w["text"].strip()
+                    if t == "S" and w["top"] < 180 and w["x0"] > 450:
+                        x_s = (w["x0"] + w["x1"]) / 2.0
+                    elif t == "F" and w["top"] < 180 and w["x0"] > 450:
+                        x_f = (w["x0"] + w["x1"]) / 2.0
+                if x_s is not None and x_f is not None:
+                    meio_sf = (x_s + x_f) / 2.0
+                    cruzes_pag = [w for w in palavras if w["text"].strip().upper() == "X" and (x_s - 20) <= w["x0"] <= (x_f + 20) and w["top"] > 120]
+                    cruzes_pag.sort(key=lambda item: item["top"])
+                    for w in cruzes_pag:
+                        cx = (w["x0"] + w["x1"]) / 2.0
+                        lista_sf_pdf.append("S" if cx <= meio_sf else "F")
+                for tabela in pagina.extract_tables():
+                    todas_linhas.extend(tabela)
+        dados_pdf = processar_linhas_brutas(todas_linhas, sede=meta["Sede"])
+        idx_cruz = 0
+        for item in dados_pdf:
+            if (item["RepSede"] or item["RepFora"]) and idx_cruz < len(lista_sf_pdf):
+                tipo_sf = lista_sf_pdf[idx_cruz]
+                idx_cruz += 1
+                item["RepSede"] = (tipo_sf == "S")
+                item["RepFora"] = (tipo_sf == "F") and not eh_local_sede(item["LocalRet"], meta["Sede"])
+        return dados_pdf, meta
+
         with pdfplumber.open(io.BytesIO(bytes_data)) as pdf:
             txt1 = next(iter(pdf.pages)).extract_text() or ""
             m_esc = re.search(r'\b([A-Z]{3}R\d{2})\b', txt1)
