@@ -203,7 +203,7 @@ def processar_linhas_brutas(linhas, sede="COB"):
         if c_dias and "Dias" not in c_dias:
             dias_atual = c_dias
 
-                if os_atual:
+            if os_atual:
             serv = r[col_serv] if len(r) > col_serv else ""
             lapr = r[col_lapr] if len(r) > col_lapr else ""
             hapr = r[col_hapr] if len(r) > col_hapr else ""
