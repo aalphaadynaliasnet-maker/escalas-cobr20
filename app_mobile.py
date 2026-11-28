@@ -237,10 +237,10 @@ def ler_ficheiro_carregado(uploaded_file):
                 meta["Escala"] = m_esc.group(1)
                 meta["Sede"] = m_esc.group(1)[:3]
             meta["Deposito"] = identificar_deposito(txt1, meta["Sede"])
-            for pagina in pdf.pages:
+                        for pagina in pdf.pages:
                 for tabela in pagina.extract_tables():
                     todas_linhas.extend(tabela)
-        return processar_linhas_brutas(todas_linhas), meta
+    return processar_linhas_brutas(todas_linhas, sede=meta["Sede"]), meta
     wb = openpyxl.load_workbook(io.BytesIO(bytes_data), data_only=True)
     for sheet in wb.sheetnames:
         linhas = [["" if c is None else str(c).strip() for c in r] for r in wb[sheet].iter_rows(values_only=True)]
@@ -251,14 +251,25 @@ def ler_ficheiro_carregado(uploaded_file):
             meta["Sede"] = m_esc.group(1)[:3]
         meta["Deposito"] = identificar_deposito(txt_topo, meta["Sede"])
         if any(any("Dias da Semana" in c for c in l) for l in linhas):
-            return processar_linhas_brutas(linhas), meta
+    return processar_linhas_brutas(linhas, sede=meta["Sede"]), meta
+    return [], meta
     return [], meta
 def obter_total_os(dados):
     return max([x["OS"] for x in dados], default=120)
 
 def contar_repousos_escala(dados, max_os):
-    return sum(len(set(x["Dias_Efet"] for x in dados if x["OS"] == os_n and x["RepFora"])) for os_n in range(1, max_os + 1))
-
+    total_rep = 0
+    for os_n in range(1, max_os + 1):
+        dias_rep = set()
+        for x in dados:
+            if x["OS"] == os_n and x["RepFora"]:
+                pares = expandir(x["Dias_Efet"])
+                if pares:
+                    dias_rep.update(d for d, _ in pares)
+                elif x["Dias_Efet"]:
+                    dias_rep.add(x["Dias_Efet"])
+        total_rep += len(dias_rep)
+    return total_rep
 def expandir(regra):
     pares = set()
     for b in str(regra).split():
