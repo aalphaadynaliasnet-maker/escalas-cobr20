@@ -611,19 +611,21 @@ def gerar_pdf_nativo(lista_os_alt, lista_cb_mov, lista_rep_alt, balanco_rows, di
             pdf.cell(w, 7, limpar_latin1(val), border=1, align=al, fill=True)
         pdf.ln()
 
-    pdf.ln(5)
-    titulo_sec("6. Horas Semanais e Cômputo Deslizante de 12 Semanas")
-    l_sem = (52, 46, 58, 58, 62)
-    cabecalho_tabela(["Semana (Rotação)", "Horas Sem.", "Cômputo 12s Ant.", "Cômputo 12s Nov.", "Diferença (12 Sem.)"], l_sem)
-    for s_row in sem_rows:
-        pdf.set_fill_color(255, 248, 220)
-        pdf.set_font("Helvetica", "B", 8)
-        for val, w in zip(s_row, l_sem):
-            pdf.cell(w, 6.5, limpar_latin1(val), border=1, align="C", fill=True)
+        pdf.ln(5)
+    titulo_sec("6. Horas Semanais e Cômputo a cada 12 Semanas (Rotação Dom -> Sáb)")
+    l_sem = (34, 42, 52, 48, 48, 52)
+    cabecalho_tabela(["Semana", "Início (Dom)", "OS da Semana", "Horas Anterior", "Horas Nova", "Diferença (Nova-Ant)"], l_sem)
+    for c0, c1, c2, c3, c4, c5, eh_bloco in sem_rows:
+        if eh_bloco:
+            pdf.set_fill_color(255, 235, 156)
+            pdf.set_font("Helvetica", "B", 8)
+        else:
+            pdf.set_fill_color(250, 250, 250)
+            pdf.set_font("Helvetica", "", 8)
+        for val, w in zip((c0, c1, c2, c3, c4, c5), l_sem):
+            pdf.cell(w, 6, limpar_latin1(val), border=1, align="C", fill=True)
         pdf.ln()
     return bytes(pdf.output())
-
-
 def converter_pdf_para_excel_validado(uploaded_pdf):
     bytes_data = uploaded_pdf.read()
     todas_linhas = []
@@ -830,19 +832,39 @@ def processar_comparacao_mobile(d_ant, d_nov, data_ini_str, titulo_esc="COBR20")
         cor_l = (198, 239, 206) if dif_s > 0 else ((255, 199, 206) if dif_s < 0 else (248, 248, 248))
         dist_rows.append((nomes_dias[d_idx-1], f"{s_a} -> {s_n}", f"{dif_s:+d}", f"{u_a} -> {u_n}", str(desc_n), str(s_n+u_n+desc_n), cor_l))
 
+    base_dt = datetime.strptime(data_ini_str, "%Y-%m-%d").date()
+    if base_dt.weekday() != 6:
+        base_dt = base_dt - timedelta(days=(base_dt.weekday() + 1) % 7)
+
     sem_rows = []
     for s_idx in range(max_os):
-        janela_ant = sum(sems_ant[(s_idx - k) % max_os] for k in range(12))
-        janela_nov = sum(sems_nov[(s_idx - k) % max_os] for k in range(12))
+        dt_sem = base_dt + timedelta(days=s_idx * 7)
         os_ini = (s_idx * 7) % max_os + 1
         os_fim = (s_idx * 7 + 6) % max_os + 1
+        ha, hn = sems_ant[s_idx], sems_nov[s_idx]
         sem_rows.append((
-            f"Sem {s_idx + 1:03d} (OS {os_ini}..{os_fim})",
-            f"Sem: {fmt_hm(sems_nov[s_idx])}",
-            fmt_hm(janela_ant),
-            fmt_hm(janela_nov),
-            fmt_hm(janela_nov - janela_ant, True)
+            f"Sem {s_idx + 1:03d}",
+            dt_sem.strftime("%d/%m/%Y"),
+            f"OS {os_ini} a {os_fim}",
+            fmt_hm(ha),
+            fmt_hm(hn),
+            fmt_hm(hn - ha, True),
+            False
         ))
+        if (s_idx + 1) % 12 == 0:
+            bloco_n = (s_idx + 1) // 12
+            ini_s = s_idx - 11
+            sa12 = sum(sems_ant[ini_s:s_idx + 1])
+            sn12 = sum(sems_nov[ini_s:s_idx + 1])
+            sem_rows.append((
+                f"BLOCO {bloco_n}",
+                f"Sem {ini_s + 1} a {s_idx + 1}",
+                "CÔMPUTO 12 SEMANAS",
+                fmt_hm(sa12),
+                fmt_hm(sn12),
+                fmt_hm(sn12 - sa12, True),
+                True
+            ))
 
     pdf_completo = gerar_pdf_nativo(lista_os_alt, lista_cb_mov, lista_rep_alt, balanco_rows, dist_rows, sem_rows, titulo_esc=titulo_esc, so_os=False)
     pdf_so_os = gerar_pdf_nativo(lista_os_alt, lista_cb_mov, lista_rep_alt, balanco_rows, dist_rows, sem_rows, titulo_esc=titulo_esc, so_os=True)
