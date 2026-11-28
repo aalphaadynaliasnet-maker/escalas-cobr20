@@ -453,7 +453,7 @@ def auditar_rotacao_bidirecional(linhas_marcadas, escala_completa, sede="COB"):
         os_seg = 1 if os_atual == max_os else os_atual + 1
         m_apr_atual = hora_para_min(atual["HoraApr"])
         m_ret_atual = hora_para_min(atual["HoraRet"])
-        dias_hoje = dias_ativos_linha(atual["Dias"]) or
+        dias_hoje = dias_ativos_linha(atual["Dias"]) or [0]
         for d_hoje in dias_hoje:
             d_ontem = 7 if d_hoje == 1 else (d_hoje - 1 if d_hoje > 1 else 0)
             d_amanha = 1 if d_hoje == 7 else (d_hoje + 1 if d_hoje > 0 else 0)
