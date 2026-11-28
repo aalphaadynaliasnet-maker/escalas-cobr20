@@ -309,18 +309,8 @@ def obter_total_os(dados):
     return max([x["OS"] for x in dados], default=120)
 
 def contar_repousos_escala(dados, max_os):
-    total_rep = 0
-    for os_n in range(1, max_os + 1):
-        dias_rep = set()
-        for x in dados:
-            if x["OS"] == os_n and x["RepFora"]:
-                pares = expandir(x["Dias_Efet"])
-                if pares:
-                    dias_rep.update(d for d, _ in pares)
-                elif x["Dias_Efet"]:
-                    dias_rep.add(x["Dias_Efet"])
-        total_rep += len(dias_rep)
-    return total_rep
+    # Conta quantas OS distintas têm Repouso Fora da Sede (X na coluna F)
+    return len(set(x["OS"] for x in dados if x["RepFora"] and 1 <= x["OS"] <= max_os))
 
 def calcular_semanas_detalhado(dados, data_ini_str, max_os):
     regras_os = {os_n: [] for os_n in range(1, max_os + 1)}
