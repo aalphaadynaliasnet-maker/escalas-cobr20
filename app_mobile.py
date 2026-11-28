@@ -280,22 +280,8 @@ def contar_repousos_escala(dados, max_os):
                     dias_rep.add(x["Dias_Efet"])
         total_rep += len(dias_rep)
     return total_rep
-    pares = set()
-    for b in str(regra).split():
-        m = re.match(r'^([0-9\.]+)([NVFS]*)$', b)
-        if not m:
-            continue
-        dt, tt = m.groups()
-        tipos = list(tt) if tt else ['N','V','F','S']
-        if '..' in dt:
-            partes = dt.split('..')
-            dias = range(int(partes[0]), int(partes[1]) + 1)
-        else:
-            dias = [int(dt)]
-        for d in dias:
-            for t in tipos:
-                pares.add((d, t))
-    return pares
+
+
 def _tamanho_regra(tuplo):
     tamanho, pv, mins = tuplo
     return tamanho
@@ -318,6 +304,54 @@ def expandir(regra):
             for t in tipos:
                 pares.add((d, t))
     return pares
+
+
+def calcular_semanas_detalhado(dados, data_ini_str, max_os):
+    regras_os = {os_n: [] for os_n in range(1, max_os + 1)}
+    for os_n in range(1, max_os + 1):
+        por_regra = {}
+        for x in [k for k in dados if k.get("OS") == os_n]:
+            reg = str(x.get("Dias_Efet", "")).strip()
+            if not reg:
+                continue
+            m_pnt = re.match(r'^(\d{1,2}):(\d{2})', str(x.get("PNT", "")).strip())
+            mins_linha = int(m_pnt.group(1)) * 60 + int(m_pnt.group(2)) if m_pnt else 0
+            if reg not in por_regra or mins_linha > por_regra[reg]:
+                por_regra[reg] = mins_linha
+
+        lista_regras = []
+        for reg, mins in por_regra.items():
+            pv = expandir(reg)
+            if pv:
+                lista_regras.append((len(pv), pv, mins))
+        lista_regras.sort(key=_tamanho_regra)
+        regras_os[os_n] = [(pv, mins) for _, pv, mins in lista_regras]
+
+    base = datetime.strptime(data_ini_str, "%Y-%m-%d").date()
+    if base.weekday() != 6:
+        base = base - timedelta(days=(base.weekday() + 1) % 7)
+
+    lista_semanas = []
+    for sem in range(max_os):
+        mins_sem = 0
+        for d in range(7):
+            dia_abs = sem * 7 + d
+            dt = base + timedelta(days=dia_abs)
+            de = 1 if dt.weekday() == 6 else dt.weekday() + 2
+            tp = (
+                'F' if dt.strftime("%Y-%m-%d") in FERIADOS else (
+                    'V' if (dt + timedelta(days=1)).strftime("%Y-%m-%d") in FERIADOS else (
+                        'S' if (dt - timedelta(days=1)).strftime("%Y-%m-%d") in FERIADOS else 'N'
+                    )
+                )
+            )
+            os_do_dia = (dia_abs % max_os) + 1
+            for pv, mins in regras_os[os_do_dia]:
+                if (de, tp) in pv:
+                    mins_sem += mins
+                    break
+        lista_semanas.append(mins_sem)
+    return lista_semanas
 
 
 def calcular_semanas_detalhado(dados, data_ini_str, max_os):
