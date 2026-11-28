@@ -331,12 +331,12 @@ def calcular_semanas_detalhado(dados, data_ini_str, max_os):
             if not reg:
                 continue
             serv_u = str(x.get("Serv", "")).upper()
-m_pnt = re.match(r'^(\d{1,2}):(\d{2})', str(x.get("PNT", "")).strip())
-mins_linha = int(m_pnt.group(1)) * 60 + int(m_pnt.group(2)) if m_pnt else 0
-if mins_linha > 585:
-    mins_linha = 480 if "SUPRA" in serv_u else 0
-elif mins_linha == 0 and "SUPRA" in serv_u:
-    mins_linha = 480
+            m_pnt = re.match(r'^(\d{1,2}):(\d{2})', str(x.get("PNT", "")).strip())
+            mins_linha = int(m_pnt.group(1)) * 60 + int(m_pnt.group(2)) if m_pnt else 0
+            if mins_linha > 585:
+                mins_linha = 480 if "SUPRA" in serv_u else 0
+            elif mins_linha == 0 and "SUPRA" in serv_u:
+                mins_linha = 480
             if reg not in por_regra or mins_linha > por_regra[reg]:
                 por_regra[reg] = mins_linha
 
@@ -353,6 +353,27 @@ elif mins_linha == 0 and "SUPRA" in serv_u:
         base = base - timedelta(days=(base.weekday() + 1) % 7)
 
     lista_semanas = []
+    for sem in range(max_os):
+        mins_sem = 0
+        for d in range(7):
+            dia_abs = sem * 7 + d
+            dt = base + timedelta(days=dia_abs)
+            de = 1 if dt.weekday() == 6 else dt.weekday() + 2
+            tp = (
+                'F' if dt.strftime("%Y-%m-%d") in FERIADOS else (
+                    'V' if (dt + timedelta(days=1)).strftime("%Y-%m-%d") in FERIADOS else (
+                        'S' if (dt - timedelta(days=1)).strftime("%Y-%m-%d") in FERIADOS else 'N'
+                    )
+                )
+            )
+            os_do_dia = (dia_abs % max_os) + 1
+            for pv, mins in regras_os[os_do_dia]:
+                if (de, tp) in pv:
+                    mins_sem += mins
+                    break
+        lista_semanas.append(mins_sem)
+    return lista_semanas
+
     for sem in range(max_os):
         mins_sem = 0
         for d in range(7):
