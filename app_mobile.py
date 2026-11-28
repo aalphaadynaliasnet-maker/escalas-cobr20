@@ -732,3 +732,163 @@ def processar_comparacao_mobile(d_ant, d_nov, data_ini_str, titulo_esc="COBR20")
         sa, sn = [x for x in d_ant if x["OS"] == os_n], [x for x in d_nov if x["OS"] == os_n]
         ta = "\n".join(f"- [{x['Dias']}] {x['Serv']} ({x['PNT'][:5]}){' [REP FORA: '+x['LocalRet']+']' if x['RepFora'] else ''}" for x in sa if x["Dias"] or x["Serv"])
         tn = "\n".join(f"- [{x['Dias']}] {x['Serv']} ({x['PNT'][:5]}){' [REP FORA: '+x['LocalRet']+']' if x['RepFora'] else ''}" for x in sn if x["Dias"] or x["Serv"])
+        rep_a = sorted(set(f"{x['Dias_Efet']} ({x['LocalRet']})" for x in sa if x["RepFora"]))
+        rep_n = sorted(set(f"{x['Dias_Efet']} ({x['LocalRet']})" for x in sn if x["RepFora"]))
+        if rep_a != rep_n:
+            rep_alt.append((os_n, rep_a, rep_n))
+        for x in sa:
+            for cb in comboios(x["Serv"]): c_ant.setdefault(cb, set()).add(os_n)
+        for x in sn:
+            for cb in comboios(x["Serv"]): c_nov.setdefault(cb, set()).add(os_n)
+        if ta != tn:
+            os_alt += 1
+            if "SUPRA" not in ta and "SUPRA" in tn: tp, cor, os_sup = "PASSOU A SUPRA", (255, 235, 156), os_sup + 1
+            elif "SUPRA" in ta and "SUPRA" not in tn: tp, cor, os_gan = "GANHOU SERVIÇO", (198, 239, 206), os_gan + 1
+            else: tp, cor = "AJUSTE HORÁRIO / COMBOIO", (217, 225, 242)
+            lista_os_alt.append((f"OS {os_n:03d}", tp, ta, tn, cor))
+
+    cb_nov, cb_sup, cb_trf = 0, 0, 0
+    for cb in sorted(set(c_ant) | set(c_nov), key=int):
+        oa, on = sorted(c_ant.get(cb, set())), sorted(c_nov.get(cb, set()))
+        if oa != on:
+            saiu = ", ".join(f"OS {x}" for x in sorted(set(oa)-set(on))) or "-"
+            entrou = ", ".join(f"OS {x}" for x in sorted(set(on)-set(oa))) or "-"
+            if not oa: mv, cor, cb_nov = "NOVO NA ESCALA", (198, 239, 206), cb_nov + 1
+            elif not on: mv, cor, cb_sup = "SUPRIMIDO", (255, 199, 206), cb_sup + 1
+            else: mv, cor, cb_trf = "TRANSFERIDO", (255, 235, 156), cb_trf + 1
+            lista_cb_mov.append((cb, mv, saiu, entrou, ", ".join(f"OS {x}" for x in oa) or "-", ", ".join(f"OS {x}" for x in on) or "-", cor))
+
+    for os_n, ra, rn in rep_alt:
+        if len(rn) > len(ra): st_r, cor = "GANHOU REPOUSO", (198, 239, 206)
+        elif len(rn) < len(ra): st_r, cor = "PERDEU REPOUSO", (255, 199, 206)
+        else: st_r, cor = "ALTEROU REP FORA", (217, 225, 242)
+        lista_rep_alt.append((f"OS {os_n:03d}", st_r, ", ".join(ra) if ra else "Sem rep. fora", ", ".join(rn) if rn else "Sem rep. fora", cor))
+
+    m_ant, m_nov = sum(sems_ant) / float(max_os), sum(sems_nov) / float(max_os)
+    rep_tot_ant, rep_tot_nov = contar_repousos_escala(d_ant, max_os), contar_repousos_escala(d_nov, max_os)
+    dif_rep, dm, scb, sos = rep_tot_nov - rep_tot_ant, m_nov - m_ant, cb_nov - cb_sup, os_gan - os_sup
+    txt_rep = f"GANHOU {dif_rep} repouso(s) (+{dif_rep})" if dif_rep > 0 else (f"PERDEU {abs(dif_rep)} repouso(s) ({dif_rep})" if dif_rep < 0 else "Manteve repousos (0)")
+    cor_rep = (198, 239, 206) if dif_rep > 0 else ((255, 199, 206) if dif_rep < 0 else (217, 225, 242))
+
+    balanco_rows = [
+        ("Total de Repousos Fora da Sede (REP F)", f"{rep_tot_ant} -> {rep_tot_nov}", txt_rep, cor_rep),
+        ("Carga Horária Média Semanal", f"{fmt_hm(m_ant)} -> {fmt_hm(m_nov)}", f"Diferença semanal: {fmt_hm(dm, True)}", (217, 225, 242)),
+        ("Comboios distintos na Escala", f"{len(c_ant)} -> {len(c_nov)}", f"Novos: +{cb_nov} | Suprimidos: -{cb_sup} | Transf.: {cb_trf}", (245, 245, 245)),
+        ("SALDO LÍQUIDO DE COMBOIOS", f"{scb:+d}", "Ganho/Perda líquida de circulações", (198, 239, 206) if scb>0 else ((255, 199, 206) if scb<0 else (217, 225, 242))),
+        ("Total de OS alteradas", f"{os_alt} / {max_os}", f"Ganharam serviço: +{os_gan} | Passaram a SUPRA: -{os_sup}", (217, 225, 242)),
+        ("SALDO LÍQUIDO DE OS COM SERVIÇO", f"{sos:+d}", "Balanço entre OS ganhas e SUPRA", (198, 239, 206) if sos>0 else ((255, 199, 206) if sos<0 else (217, 225, 242))),
+    ]
+
+    ind_ant, ind_nov = calcular_indicadores_dia(d_ant, max_os), calcular_indicadores_dia(d_nov, max_os)
+    nomes_dias = ("Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado")
+    dist_rows = []
+    for d_idx in range(1, 8):
+        s_a, s_n = ind_ant[d_idx]["SERVICOS"], ind_nov[d_idx]["SERVICOS"]
+        u_a, u_n = ind_ant[d_idx]["SUPRA"], ind_nov[d_idx]["SUPRA"]
+        desc_n, dif_s = ind_nov[d_idx]["DESCANSO"], s_n - s_a
+        cor_l = (198, 239, 206) if dif_s > 0 else ((255, 199, 206) if dif_s < 0 else (248, 248, 248))
+        dist_rows.append((nomes_dias[d_idx-1], f"{s_a} -> {s_n}", f"{dif_s:+d}", f"{u_a} -> {u_n}", str(desc_n), str(s_n+u_n+desc_n), cor_l))
+
+    sem_rows = []
+    for s_idx in range(max_os):
+        janela_ant = sum(sems_ant[(s_idx - k) % max_os] for k in range(12))
+        janela_nov = sum(sems_nov[(s_idx - k) % max_os] for k in range(12))
+        os_ini = (s_idx * 7) % max_os + 1
+        os_fim = (s_idx * 7 + 6) % max_os + 1
+        sem_rows.append((
+            f"Sem {s_idx + 1:03d} (OS {os_ini}..{os_fim})",
+            f"Sem: {fmt_hm(sems_nov[s_idx])}",
+            fmt_hm(janela_ant),
+            fmt_hm(janela_nov),
+            fmt_hm(janela_nov - janela_ant, True)
+        ))
+
+    pdf_completo = gerar_pdf_nativo(lista_os_alt, lista_cb_mov, lista_rep_alt, balanco_rows, dist_rows, sem_rows, titulo_esc=titulo_esc, so_os=False)
+    pdf_so_os = gerar_pdf_nativo(lista_os_alt, lista_cb_mov, lista_rep_alt, balanco_rows, dist_rows, sem_rows, titulo_esc=titulo_esc, so_os=True)
+    resumo = {"rep_ant": rep_tot_ant, "rep_nov": rep_tot_nov, "dif_rep": dif_rep, "scb": scb, "sos": sos, "h_ant": fmt_hm(m_ant), "h_nov": fmt_hm(m_nov)}
+    return pdf_completo, pdf_so_os, resumo
+aplicar_visual_cp("alfa-pendular-wext3_856.jpg")
+if not verificar_acesso():
+    st.stop()
+
+if "base_comboios" not in st.session_state:
+    st.session_state["base_comboios"] = carregar_base_comboios()
+
+aba_comp, aba_edit, aba_conv = st.tabs(["📊 Comparar Escalas", "✏ Editor & Simulador de OS", "🔄 Converter PDF → Excel"])
+
+with aba_comp:
+    arq_ant = st.file_uploader("1. Escala Anterior (Excel ou PDF)", type=["xlsx", "pdf"], key="ant")
+    arq_nov = st.file_uploader("2. Escala Nova (Excel ou PDF)", type=["xlsx", "pdf"], key="nov")
+    data_ini = st.date_input("Início da Escala (Dom)", value=datetime(2026, 11, 15))
+    if arq_nov:
+        d_preview, meta_nov = ler_ficheiro_carregado(arq_nov)
+        arq_nov.seek(0)
+        with st.expander(f"👁 Visualizar Escala: {meta_nov['Deposito']} ({meta_nov['Escala']} — {obter_total_os(d_preview)} OS)", expanded=True):
+            filtro_os = st.text_input("Filtrar por OS ou Comboio:", placeholder="Ex: 117 ou 4670")
+            df_prev = pd.DataFrame(d_preview)[["OS", "Dias", "LocalApr", "HoraApr", "Serv", "LocalRet", "HoraRet", "PNT", "RepFora"]]
+            if filtro_os.strip():
+                df_prev = df_prev[df_prev["OS"].astype(str).str.contains(filtro_os.strip()) | df_prev["Serv"].str.contains(filtro_os.strip(), case=False)]
+            st.dataframe(df_prev, use_container_width=True, hide_index=True)
+
+    if arq_ant and arq_nov:
+        if st.button("🔍 Comparar Escalas", type="primary", use_container_width=True):
+            with st.spinner("A processar escalas..."):
+                arq_ant.seek(0)
+                arq_nov.seek(0)
+                d_a, _ = ler_ficheiro_carregado(arq_ant)
+                d_n, meta_n = ler_ficheiro_carregado(arq_nov)
+                p_comp, p_os, res = processar_comparacao_mobile(d_a, d_n, data_ini.strftime("%Y-%m-%d"), titulo_esc=meta_n["Escala"])
+                st.session_state["mob_res"] = (p_comp, p_os, res, meta_n["Escala"])
+
+    if "mob_res" in st.session_state:
+        p_comp, p_os, res, cod_esc_res = st.session_state["mob_res"]
+        st.success(f"Comparação concluída ({cod_esc_res})!")
+        c1, c2 = st.columns(2)
+        c1.metric("Repousos Fora", f"{res['rep_ant']} → {res['rep_nov']}", f"{res['dif_rep']:+d}")
+        c2.metric("Saldo Comboios", f"{res['scb']:+d}")
+        c3, c4 = st.columns(2)
+        c3.metric("Saldo OS Serviço", f"{res['sos']:+d}")
+        c4.metric("Média Horas/Sem", res["h_nov"], f"Antes: {res['h_ant']}")
+        st.download_button("📕 Descarregar PDF Completo", data=p_comp, file_name=f"Comparacao_{cod_esc_res}.pdf", mime="application/pdf", use_container_width=True)
+        st.download_button("📋 Descarregar PDF Só OS Alteradas", data=p_os, file_name=f"OS_Alteradas_{cod_esc_res}.pdf", mime="application/pdf", use_container_width=True)
+
+with aba_edit:
+    st.markdown("Edita as **OS pretendidas** e marca **Simular** nas linhas a auditar.")
+    arq_sim = st.file_uploader("Carrega a Escala Base (.xlsx ou .pdf)", type=["xlsx", "pdf"], key="sim")
+    if arq_sim:
+        d_sim, meta_sim = ler_ficheiro_carregado(arq_sim)
+        arq_sim.seek(0)
+        tot_os_sim = obter_total_os(d_sim)
+        sede_sim = meta_sim.get("Sede", "COB")
+        os_sel = st.multiselect("Seleciona as OS:", options=list(range(1, tot_os_sim + 1)), default=[min(117, tot_os_sim)])
+        if os_sel:
+            linhas_orig = [x for x in d_sim if x["OS"] in os_sel]
+            df_edit_base = pd.DataFrame(linhas_orig)[["OS", "Dias", "LocalApr", "HoraApr", "Serv", "LocalRet", "HoraRet", "PNT", "RepFora"]].copy()
+            df_edit_base.insert(0, "Simular", True)
+            df_editado = st.data_editor(df_edit_base, use_container_width=True, hide_index=True, num_rows="dynamic", key="editor_os_sim")
+            if st.button("🧪 Simular e Auditar Linhas Selecionadas", type="primary", use_container_width=True):
+                df_sel = df_editado[df_editado["Simular"] == True].copy()
+                infracoes, linhas_comp, para_auditar = [], [], []
+                for _, row in df_sel.iterrows():
+                    os_num, serv_txt, dias_txt = int(row["OS"]), str(row["Serv"]).strip(), str(row["Dias"]).strip()
+                    loc_a, hora_a, loc_r, hora_r, pnt_c, als = auditar_linha_editada(serv_txt, st.session_state["base_comboios"], sede=sede_sim)
+                    loc_a = str(row["LocalApr"]).strip() or loc_a
+                    hora_a = str(row["HoraApr"]).strip() or hora_a
+                    loc_r = str(row["LocalRet"]).strip() or loc_r
+                    hora_r = str(row["HoraRet"]).strip() or hora_r
+                    pnt_c = str(row["PNT"]).strip() or pnt_c
+                    for al in [a for a in als if "PNT" not in a]:
+                        infracoes.append(f"OS {os_num:03d} [{dias_txt}]: {al}")
+                    para_auditar.append({"OS": os_num, "Dias": dias_txt, "Dias_Efet": dias_txt, "LocalApr": loc_a, "HoraApr": hora_a, "Serv": serv_txt, "LocalRet": loc_r, "HoraRet": hora_r, "PNT": pnt_c, "RepFora": bool(row["RepFora"])})
+                    linhas_comp.append((f"OS {os_num:03d} ({dias_txt})", "Original", f"[{dias_txt}] {hora_a}-{hora_r} | {serv_txt} ({pnt_c})"))
+                infracoes.extend(auditar_rotacao_bidirecional(para_auditar, d_sim, sede=sede_sim))
+                for item in (infracoes or ["✅ Sem infrações detetadas!"]):
+                    st.error(item) if item.startswith("🔴") else st.success(item)
+                pdf_sim = gerar_pdf_impacto_simulacao(linhas_comp, infracoes or ["Sem infrações."], titulo_esc=meta_sim.get("Escala", "COBR20"))
+                st.download_button("📄 Descarregar PDF Simulação", data=pdf_sim, file_name="Simulacao.pdf", mime="application/pdf", use_container_width=True)
+
+with aba_conv:
+    pdf_conv = st.file_uploader("Carrega o PDF da Escala CP", type=["pdf"], key="conv")
+    if pdf_conv and st.button("⚙ Converter PDF → Excel (.xlsx)", type="primary", use_container_width=True):
+        xlsx_bytes, lidas, tot_esp, em_falta = converter_pdf_para_excel_validado(pdf_conv)
+        st.download_button("📗 Descarregar Excel Oficial (.xlsx)", data=xlsx_bytes, file_name=pdf_conv.name.replace(".pdf", ".xlsx"), mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True)
