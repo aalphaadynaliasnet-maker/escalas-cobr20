@@ -324,22 +324,29 @@ def calcular_semanas_detalhado(dados, data_ini_str, max_os):
             por_regra.setdefault(reg, 0)
             m_pnt = re.match(r'^(\d{1,2}):(\d{2})', str(x["PNT"]).strip())
             if m_pnt:
-                por_regra[reg] += int(m_pnt.group(1))*60 + int(m_pnt.group(2))
+                por_regra[reg] += int(m_pnt.group(1)) * 60 + int(m_pnt.group(2))
         for reg, mins in por_regra.items():
             regras_os[os_n].append((expandir(reg), mins))
+
     base = datetime.strptime(data_ini_str, "%Y-%m-%d").date()
     lista_semanas = []
     for sem in range(max_os):
         mins_sem = 0
+        os_da_semana = (sem % max_os) + 1
         for d in range(7):
             dia_abs = sem * 7 + d
             dt = base + timedelta(days=dia_abs)
             de = 1 if dt.weekday() == 6 else dt.weekday() + 2
-            tp = 'F' if dt.strftime("%Y-%m-%d") in FERIADOS else ('V' if (dt+timedelta(days=1)).strftime("%Y-%m-%d") in FERIADOS else ('S' if (dt-timedelta(days=1)).strftime("%Y-%m-%d") in FERIADOS else 'N'))
-            for pv, mins in regras_os[(dia_abs % max_os) + 1]:
+            tp = (
+                'F' if dt.strftime("%Y-%m-%d") in FERIADOS else (
+                    'V' if (dt + timedelta(days=1)).strftime("%Y-%m-%d") in FERIADOS else (
+                        'S' if (dt - timedelta(days=1)).strftime("%Y-%m-%d") in FERIADOS else 'N'
+                    )
+                )
+            )
+            for pv, mins in regras_os[os_da_semana]:
                 if (de, tp) in pv:
                     mins_sem += mins
-                    break
         lista_semanas.append(mins_sem)
     return lista_semanas
 
