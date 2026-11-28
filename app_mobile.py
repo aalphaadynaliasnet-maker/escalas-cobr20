@@ -249,15 +249,15 @@ def processar_linhas_brutas(linhas, sede="COB"):
             if obs.upper() == "X" or obs.upper().startswith("X "):
                 obs = "" if obs.upper() == "X" else obs[2:].strip()
 
-            if tem_x_sede or tem_x_fora or tem_x_extra:
-                if lret_up and not na_sede and re.match(r'^[A-Z]{3}$', lret_up):
-                    reps, repf = "", "X"
-                elif lret_up and na_sede:
-                    reps, repf = "X", ""
-                elif tem_x_fora and not tem_x_sede:
-                    reps, repf = "", "X"
-                else:
-                    reps, repf = "X", ""
+                    # Validação rigorosa: só marca REP F se existir mesmo um X na coluna F e o local não for a sede
+        eh_desc_ou_supra = ("DESCANSO" in serv.upper() or "SUPRA" in serv.upper())
+        if eh_desc_ou_supra or na_sede:
+            reps = "X" if (not eh_desc_ou_supra and (tem_x_sede or tem_x_fora or tem_x_extra)) else ""
+            repf = ""
+        else:
+            repf = "X" if (tem_x_fora and not tem_x_sede) else ""
+            reps = "X" if (tem_x_sede and not repf) else ""
+
 
             if c_dias or serv or pnt:
                 dados.append({
