@@ -981,12 +981,20 @@ def processar_comparacao_mobile(d_ant, d_nov, data_ini_str, titulo_esc="COBR20")
         cor_l = (198, 239, 206) if dif_s > 0 else ((255, 199, 206) if dif_s < 0 else (248, 248, 248))
         dist_rows.append((nomes_dias[d_idx-1], f"{s_a} -> {s_n}", f"{dif_s:+d}", f"{u_a} -> {u_n}", str(desc_n), str(s_n+u_n+desc_n), cor_l))
 
-    num_blocos = max(1, max_os // 12)
-    sem_rows = []
-    for b_idx in range(num_blocos):
-        ini_s, fim_s = b_idx * 12, (b_idx + 1) * 12
-        sa12, sn12 = sum(sems_ant[ini_s:fim_s]), sum(sems_nov[ini_s:fim_s])
-        sem_rows.append((f"BLOCO {b_idx+1}", f"Sem {ini_s+1} a {fim_s}", fmt_hm(sa12), fmt_hm(sn12), fmt_hm(sn12 - sa12, True)))
+        sem_rows = []
+    for s_idx in range(max_os):
+        # Janela deslizante de 12 semanas (ciclo circular de 120 semanas)
+        janela_ant = sum(sems_ant[(s_idx - k) % max_os] for k in range(12))
+        janela_nov = sum(sems_nov[(s_idx - k) % max_os] for k in range(12))
+        os_ini = (s_idx * 7) % max_os + 1
+        os_fim = (s_idx * 7 + 6) % max_os + 1
+        sem_rows.append((
+            f"Sem {s_idx + 1:03d} (OS {os_ini}..{os_fim})",
+            f"Sem: {fmt_hm(sems_nov[s_idx])}",
+            fmt_hm(janela_ant),
+            fmt_hm(janela_nov),
+            fmt_hm(janela_nov - janela_ant, True)
+        ))
 
     pdf_completo = gerar_pdf_nativo(lista_os_alt, lista_cb_mov, lista_rep_alt, balanco_rows, dist_rows, sem_rows, titulo_esc=titulo_esc, so_os=False)
     pdf_so_os = gerar_pdf_nativo(lista_os_alt, lista_cb_mov, lista_rep_alt, balanco_rows, dist_rows, sem_rows, titulo_esc=titulo_esc, so_os=True)
