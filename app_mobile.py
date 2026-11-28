@@ -278,7 +278,7 @@ def identificar_deposito(texto, sede_sigla):
 def ler_ficheiro_carregado(uploaded_file):
     nome, bytes_data = uploaded_file.name.lower(), uploaded_file.read()
     meta = {"Escala": "ORV CP", "Deposito": "NACIONAL", "Sede": "COB"}
-        if nome.endswith(".pdf"):
+    if nome.endswith(".pdf"):
         todas_linhas = []
         lista_sf_pdf = []
         with pdfplumber.open(io.BytesIO(bytes_data)) as pdf:
