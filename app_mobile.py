@@ -264,7 +264,7 @@ def ler_ficheiro_carregado(uploaded_file):
             meta["Escala"] = m_esc.group(1)
             meta["Sede"] = m_esc.group(1)[:3]
         meta["Deposito"] = identificar_deposito(txt_topo, meta["Sede"])
-        if any(any("Dias da Semana" in c for c in l) for l in linhas):
+if any(any("Dias da Semana" in c for c in l) for l in linhas):
     return processar_linhas_brutas(linhas, sede=meta["Sede"]), meta
     return [], meta
     return [], meta
