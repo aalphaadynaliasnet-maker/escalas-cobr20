@@ -849,8 +849,9 @@ with aba_comp:
         c3, c4 = st.columns(2)
         c3.metric("Saldo OS Serviço", f"{res['sos']:+d}")
         c4.metric("Média Horas/Sem", res["h_nov"], f"Antes: {res['h_ant']}")
-        st.download_button("📕 Descarregar PDF Completo", data=p_comp, file_name=f"Comparacao_{cod_esc_res}.pdf", mime="application/pdf", use_container_width=True)
-        st.download_button("📋 Descarregar PDF Só OS Alteradas", data=p_os, file_name=f"OS_Alteradas_{cod_esc_res}.pdf", mime="application/pdf", use_container_width=True)
+        st.download_button("📕 Descarregar PDF Completo", data=bytes(p_comp or b""), file_name=f"Comparacao_{cod_esc_res}.pdf", mime="application/pdf")
+        st.download_button("📋 Descarregar PDF Só OS Alteradas", data=bytes(p_os or b""), file_name=f"OS_Alteradas_{cod_esc_res}.pdf", mime="application/pdf")
+
 
 with aba_edit:
     st.markdown("Edita as **OS pretendidas** e marca **Simular** nas linhas a auditar.")
