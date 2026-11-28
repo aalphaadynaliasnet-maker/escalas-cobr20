@@ -296,6 +296,11 @@ def contar_repousos_escala(dados, max_os):
             for t in tipos:
                 pares.add((d, t))
     return pares
+def _tamanho_regra(tuplo):
+    tamanho, pv, mins = tuplo
+    return tamanho
+
+
 def expandir(regra):
     pares = set()
     for b in str(regra).split():
@@ -305,8 +310,8 @@ def expandir(regra):
         dt, tt = m.groups()
         tipos = list(tt) if tt else ['N', 'V', 'F', 'S']
         if '..' in dt:
-            partes = dt.split('..')
-            dias = range(int(partes[0]), int(partes[1]) + 1)
+            ini, fim = map(int, dt.split('..'))
+            dias = range(ini, fim + 1)
         else:
             dias = [int(dt)]
         for d in dias:
@@ -319,7 +324,7 @@ def calcular_semanas_detalhado(dados, data_ini_str, max_os):
     regras_os = {os_n: [] for os_n in range(1, max_os + 1)}
     for os_n in range(1, max_os + 1):
         por_regra = {}
-        for x in [k for k in dados if k["OS"] == os_n]:
+        for x in [k for k in dados if k.get("OS") == os_n]:
             reg = str(x.get("Dias_Efet", "")).strip()
             if not reg:
                 continue
@@ -334,7 +339,7 @@ def calcular_semanas_detalhado(dados, data_ini_str, max_os):
             pv = expandir(reg)
             if pv:
                 lista_regras.append((len(pv), pv, mins))
-        lista_regras.sort(key=lambda item: item[0])
+        lista_regras.sort(key=_tamanho_regra)
         regras_os[os_n] = [(pv, mins) for _, pv, mins in lista_regras]
 
     base = datetime.strptime(data_ini_str, "%Y-%m-%d").date()
@@ -362,6 +367,7 @@ def calcular_semanas_detalhado(dados, data_ini_str, max_os):
                     break
         lista_semanas.append(mins_sem)
     return lista_semanas
+
 def calcular_indicadores_dia(dados, max_os):
     regras_os = {os_n: [] for os_n in range(1, max_os + 1)}
     for os_n in range(1, max_os + 1):
