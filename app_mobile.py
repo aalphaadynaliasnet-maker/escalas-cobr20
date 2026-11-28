@@ -142,6 +142,17 @@ def processar_linhas_brutas(linhas, sede="COB"):
             continue
 
         if "S" in r and "F" in r and ("Local" in r or "Hora" in r):
+            locais_idx = [i for i, t in enumerate(r) if t == "Local"]
+            horas_idx = [i for i, t in enumerate(r) if t == "Hora"]
+            if len(locais_idx) >= 2:
+                col_lapr, col_lret = locais_idx[0], locais_idx[1]
+            elif len(locais_idx) == 1 and locais_idx[0] > col_serv:
+                col_lret = locais_idx[0]
+            if len(horas_idx) >= 2:
+                col_hapr, col_hret = horas_idx[0], horas_idx[1]
+            elif len(horas_idx) == 1 and horas_idx[0] > col_serv:
+                col_hret = horas_idx[0]
+
             for idx, txt in enumerate(r):
                 if txt == "S" and idx > col_pnt:
                     col_reps = idx
@@ -169,6 +180,13 @@ def processar_linhas_brutas(linhas, sede="COB"):
             reps = r[col_reps] if len(r) > col_reps else ""
             repf = r[col_repf] if len(r) > col_repf else ""
 
+            if not re.match(r'^[A-Za-zÀ-ÿ\s\-\.]{2,20}$', lret):
+                for idx_busc in range(col_serv + 1, col_pnt):
+                    cand = r[idx_busc].strip()
+                    if re.match(r'^[A-Z]{3}$', cand):
+                        lret = cand
+                        break
+
             obs_partes = [c for c in r[col_repf + 1:] if c] if len(r) > col_repf + 1 else []
             obs = " ".join(obs_partes).strip()
 
@@ -178,35 +196,27 @@ def processar_linhas_brutas(linhas, sede="COB"):
                 not lret_up
                 or lret_up == sede_up
                 or lret_up in nome_dep_sede
-                or (sede_up == "COB" and "COIMBRA" in lret_up)
-                or (sede_up == "PCA" and "PORTO" in lret_up)
-                or (sede_up in ("LSA", "LRO") and "LISBOA" in lret_up)
+                or (sede_up == "COB" and ("COIMBRA" in lret_up or lret_up == "COI"))
+                or (sede_up == "PCA" and ("PORTO" in lret_up or lret_up == "PTG"))
+                or (sede_up in ("LSA", "LRO") and ("LISBOA" in lret_up or lret_up in ("LSA", "LRO", "ORI")))
             )
+
+            tem_x_sede = reps.upper() == "X"
+            tem_x_fora = repf.upper() == "X"
+            tem_x_extra = any(r[i].upper() == "X" for i in range(col_pnt + 1, len(r))) or obs.upper() == "X" or obs.upper().startswith("X ")
 
             if obs.upper() == "X" or obs.upper().startswith("X "):
                 obs = "" if obs.upper() == "X" else obs[2:].strip()
-                if eh_na_sede:
-                    reps, repf = "X", ""
-                else:
+
+            if tem_x_sede or tem_x_fora or tem_x_extra:
+                if lret_up and not eh_na_sede and re.match(r'^[A-Z]{3}$', lret_up):
                     reps, repf = "", "X"
-
-            if reps.upper() == "X" or repf.upper() == "X":
-                if eh_na_sede:
+                elif lret_up and eh_na_sede:
                     reps, repf = "X", ""
-                else:
+                elif tem_x_fora and not tem_x_sede:
                     reps, repf = "", "X"
-
-            if reps.upper() != "X" and repf.upper() != "X" and len(r) > col_pnt + 1:
-                for idx_extra in range(col_pnt + 1, len(r)):
-                    if r[idx_extra].upper() == "X":
-                        if eh_na_sede:
-                            reps, repf = "X", ""
-                        else:
-                            reps, repf = "", "X"
-                        break
-
-            if obs.upper() == "X":
-                obs = ""
+                else:
+                    reps, repf = "X", ""
 
             if c_dias or serv or pnt:
                 dados.append({
