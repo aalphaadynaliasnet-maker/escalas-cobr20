@@ -203,31 +203,31 @@ def processar_linhas_brutas(linhas, sede="COB"):
         if c_dias and "Dias" not in c_dias:
             dias_atual = c_dias
 
-        if os_atual:
+                if os_atual:
             serv = r[col_serv] if len(r) > col_serv else ""
             lapr = r[col_lapr] if len(r) > col_lapr else ""
             hapr = r[col_hapr] if len(r) > col_hapr else ""
             lret = r[col_lret] if len(r) > col_lret else ""
             hret = r[col_hret] if len(r) > col_hret else ""
             pnt = r[col_pnt] if len(r) > col_pnt else ""
-            # Se o valor lido em PNT for > 09:45 (ex: 16:30), é Hora de Retirada deslocada e não PNT
-            m_chk = re.match(r'^(\d{1,2}):(\d{2})', pnt)
-            if not m_chk or (int(m_chk.group(1)) * 60 + int(m_chk.group(2))) > 585:
-                pnt_encontrado = ""
-                for idx_p in range(max(col_serv + 1, col_pnt - 1), min(len(r), col_pnt + 3)):
-                    cand_p = r[idx_p].strip()
-                    mp = re.match(r'^(\d{1,2}):(\d{2})$', cand_p)
-                    if mp and 300 <= (int(mp.group(1)) * 60 + int(mp.group(2))) <= 585:
-                        pnt_encontrado = cand_p
-                        break
-                if pnt_encontrado:
-                    pnt = pnt_encontrado
-                elif "SUPRA" in serv.upper():
-                    pnt = "08:00"
-                elif "DESCANSO" in serv.upper():
-                    pnt = "00:00"
             reps = r[col_reps] if len(r) > col_reps else ""
             repf = r[col_repf] if len(r) > col_repf else ""
+            obs_partes = [c for c in r[col_repf + 1:] if c] if len(r) > col_repf + 1 else []
+            obs = " ".join(obs_partes).strip()
+
+            lret_up = lret.strip().upper()
+            na_sede = eh_local_sede(lret_up, sede_up)
+            tem_x_sede = reps.upper() == "X"
+            tem_x_fora = repf.upper() == "X"
+            tem_x_extra = any(r[i].upper() == "X" for i in range(col_pnt + 1, len(r))) or obs.upper() == "X" or obs.upper().startswith("X ")
+
+            eh_desc_ou_supra = ("DESCANSO" in serv.upper() or "SUPRA" in serv.upper())
+            if eh_desc_ou_supra or na_sede:
+                reps = "X" if (not eh_desc_ou_supra and (tem_x_sede or tem_x_fora or tem_x_extra)) else ""
+                repf = ""
+            else:
+                repf = "X" if (tem_x_fora and not tem_x_sede) else ""
+                reps = "X" if (tem_x_sede and not repf) else ""
 
             if not re.match(r'^[A-Za-zÀ-ÿ\s\-\.]{2,20}$', lret):
                 for idx_busc in range(col_serv + 1, col_pnt):
