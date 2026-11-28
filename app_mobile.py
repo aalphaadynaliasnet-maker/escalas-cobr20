@@ -210,6 +210,22 @@ def processar_linhas_brutas(linhas, sede="COB"):
             lret = r[col_lret] if len(r) > col_lret else ""
             hret = r[col_hret] if len(r) > col_hret else ""
             pnt = r[col_pnt] if len(r) > col_pnt else ""
+            # Se o valor lido em PNT for > 09:45 (ex: 16:30), é Hora de Retirada deslocada e não PNT
+            m_chk = re.match(r'^(\d{1,2}):(\d{2})', pnt)
+            if not m_chk or (int(m_chk.group(1)) * 60 + int(m_chk.group(2))) > 585:
+                pnt_encontrado = ""
+                for idx_p in range(max(col_serv + 1, col_pnt - 1), min(len(r), col_pnt + 3)):
+                    cand_p = r[idx_p].strip()
+                    mp = re.match(r'^(\d{1,2}):(\d{2})$', cand_p)
+                    if mp and 300 <= (int(mp.group(1)) * 60 + int(mp.group(2))) <= 585:
+                        pnt_encontrado = cand_p
+                        break
+                if pnt_encontrado:
+                    pnt = pnt_encontrado
+                elif "SUPRA" in serv.upper():
+                    pnt = "08:00"
+                elif "DESCANSO" in serv.upper():
+                    pnt = "00:00"
             reps = r[col_reps] if len(r) > col_reps else ""
             repf = r[col_repf] if len(r) > col_repf else ""
 
@@ -314,8 +330,13 @@ def calcular_semanas_detalhado(dados, data_ini_str, max_os):
             reg = str(x.get("Dias_Efet", "")).strip()
             if not reg:
                 continue
-            m_pnt = re.match(r'^(\d{1,2}):(\d{2})', str(x.get("PNT", "")).strip())
-            mins_linha = int(m_pnt.group(1)) * 60 + int(m_pnt.group(2)) if m_pnt else 0
+            serv_u = str(x.get("Serv", "")).upper()
+m_pnt = re.match(r'^(\d{1,2}):(\d{2})', str(x.get("PNT", "")).strip())
+mins_linha = int(m_pnt.group(1)) * 60 + int(m_pnt.group(2)) if m_pnt else 0
+if mins_linha > 585:
+    mins_linha = 480 if "SUPRA" in serv_u else 0
+elif mins_linha == 0 and "SUPRA" in serv_u:
+    mins_linha = 480
             if reg not in por_regra or mins_linha > por_regra[reg]:
                 por_regra[reg] = mins_linha
 
