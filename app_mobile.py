@@ -318,17 +318,28 @@ def calcular_semanas_detalhado(dados, data_ini_str, max_os):
     for os_n in range(1, max_os + 1):
         por_regra = {}
         for x in [k for k in dados if k["OS"] == os_n]:
-            reg = x["Dias_Efet"]
+            reg = str(x.get("Dias_Efet", "")).strip()
             if not reg:
                 continue
-            por_regra.setdefault(reg, 0)
-            m_pnt = re.match(r'^(\d{1,2}):(\d{2})', str(x["PNT"]).strip())
-            if m_pnt:
-                por_regra[reg] += int(m_pnt.group(1)) * 60 + int(m_pnt.group(2))
+            m_pnt = re.match(r'^(\d{1,2}):(\d{2})', str(x.get("PNT", "")).strip())
+            mins_linha = int(m_pnt.group(1)) * 60 + int(m_pnt.group(2)) if m_pnt else 0
+            # Guarda o PNT da regra (se houver linhas de continuação sem PNT, não duplica)
+            if reg not in por_regra or mins_linha > por_regra[reg]:
+                por_regra[reg] = mins_linha
+
+        # Ordena da regra mais específica (menos pares dia/tipo) para a mais geral
+        lista_regras = []
         for reg, mins in por_regra.items():
-            regras_os[os_n].append((expandir(reg), mins))
+            pv = expandir(reg)
+            if pv:
+                lista_regras.append((len(pv), pv, mins))
+        lista_regras.sort(key=lambda item: item)
+        regras_os[os_n] = [(pv, mins) for _, pv, mins in lista_regras]
 
     base = datetime.strptime(data_ini_str, "%Y-%m-%d").date()
+    if base.weekday() != 6:
+        base = base - timedelta(days=(base.weekday() + 1) % 7)
+
     lista_semanas = []
     for sem in range(max_os):
         mins_sem = 0
@@ -347,6 +358,7 @@ def calcular_semanas_detalhado(dados, data_ini_str, max_os):
             for pv, mins in regras_os[os_do_dia]:
                 if (de, tp) in pv:
                     mins_sem += mins
+                    break
         lista_semanas.append(mins_sem)
     return lista_semanas
 
