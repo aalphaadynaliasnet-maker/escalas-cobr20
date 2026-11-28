@@ -231,7 +231,7 @@ def ler_ficheiro_carregado(uploaded_file):
     if nome.endswith(".pdf"):
         todas_linhas = []
         with pdfplumber.open(io.BytesIO(bytes_data)) as pdf:
-            txt1 = pdf.pages[0].extract_text() or ""
+            txt1 = pdf.pages.extract_text() or ""
             m_esc = re.search(r'\b([A-Z]{3}R\d{2})\b', txt1)
             if m_esc:
                 meta["Escala"] = m_esc.group(1)
@@ -241,7 +241,6 @@ def ler_ficheiro_carregado(uploaded_file):
                 for tabela in pagina.extract_tables():
                     todas_linhas.extend(tabela)
         return processar_linhas_brutas(todas_linhas, sede=meta["Sede"]), meta
-
     wb = openpyxl.load_workbook(io.BytesIO(bytes_data), data_only=True)
     for sheet in wb.sheetnames:
         linhas = [["" if c is None else str(c).strip() for c in r] for r in wb[sheet].iter_rows(values_only=True)]
@@ -255,19 +254,6 @@ def ler_ficheiro_carregado(uploaded_file):
             return processar_linhas_brutas(linhas, sede=meta["Sede"]), meta
     return [], meta
 
-    wb = openpyxl.load_workbook(io.BytesIO(bytes_data), data_only=True)
-    for sheet in wb.sheetnames:
-        linhas = [["" if c is None else str(c).strip() for c in r] for r in wb[sheet].iter_rows(values_only=True)]
-        txt_topo = " ".join(" ".join(l) for l in linhas[:4])
-        m_esc = re.search(r'\b([A-Z]{3}R\d{2})\b', txt_topo)
-        if m_esc:
-            meta["Escala"] = m_esc.group(1)
-            meta["Sede"] = m_esc.group(1)[:3]
-        meta["Deposito"] = identificar_deposito(txt_topo, meta["Sede"])
-if any(any("Dias da Semana" in c for c in l) for l in linhas):
-    return processar_linhas_brutas(linhas, sede=meta["Sede"]), meta
-    return [], meta
-    return [], meta
 def obter_total_os(dados):
     return max([x["OS"] for x in dados], default=120)
 
@@ -284,7 +270,6 @@ def contar_repousos_escala(dados, max_os):
                     dias_rep.add(x["Dias_Efet"])
         total_rep += len(dias_rep)
     return total_rep
-def expandir(regra):
     pares = set()
     for b in str(regra).split():
         m = re.match(r'^([0-9\.]+)([NVFS]*)$', b)
