@@ -332,7 +332,6 @@ def calcular_semanas_detalhado(dados, data_ini_str, max_os):
     lista_semanas = []
     for sem in range(max_os):
         mins_sem = 0
-        os_da_semana = (sem % max_os) + 1
         for d in range(7):
             dia_abs = sem * 7 + d
             dt = base + timedelta(days=dia_abs)
@@ -344,7 +343,8 @@ def calcular_semanas_detalhado(dados, data_ini_str, max_os):
                     )
                 )
             )
-            for pv, mins in regras_os[os_da_semana]:
+            os_do_dia = (dia_abs % max_os) + 1
+            for pv, mins in regras_os[os_do_dia]:
                 if (de, tp) in pv:
                     mins_sem += mins
         lista_semanas.append(mins_sem)
