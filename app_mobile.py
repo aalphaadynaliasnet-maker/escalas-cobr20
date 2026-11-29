@@ -143,61 +143,140 @@ def eh_local_sede(local_str, sede_up):
         or (sede_up == "PCA" and ("PORTO" in loc or loc == "PTG"))
         or (sede_up in ("LSA", "LRO") and ("LISBOA" in loc or loc in ("LSA", "LRO", "ORI")))
     )
+def _eh_hora_valida(txt):
+    return bool(re.match(r'^\d{1,2}:\d{2}$', str(txt or "").strip()))
+
 def processar_linhas_brutas(linhas, sede="COB"):
     dados, os_atual, dias_atual = [], None, ""
     sede_up = str(sede).strip().upper()
-    col_os, col_dias, col_lapr, col_hapr, col_serv, col_lret, col_hret, col_pnt, col_reps, col_repf = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9
-    lixo = ("EM VIGOR", "ALTERAÇÃO", "CATEGORIA", "DEPÓSITO", "Planeamento", "Versão electrónica", "F.500.02", "Revisão e Venda", "Local", "Hora")
+    lixo = (
+        "EM VIGOR", "ALTERAÇÃO", "CATEGORIA", "DEPÓSITO",
+        "Planeamento", "Versão electrónica", "F.500.02",
+        "Revisão e Venda", "Local", "Hora", "Dias da Semana",
+        "Designação", "Ret. Prevista", "Ordem de Serviço"
+    )
+
     for r in linhas:
         r = [re.sub(r'\s+', ' ', str(c)).strip() if c is not None else "" for c in r]
         if not any(r) or any(p in " ".join(r) for p in lixo):
             continue
-        if any("Dias da Semana" in c for c in r):
-            for idx, txt in enumerate(r):
-                if txt == "OS": col_os = idx
-                elif "Dias da Semana" in txt: col_dias = idx
-                elif "Designação" in txt: col_serv = idx
-                elif "PNT" in txt: col_pnt = idx
-            col_lapr, col_hapr = col_dias + 1, col_dias + 2
-            col_lret, col_hret = max(0, col_pnt - 2), max(0, col_pnt - 1)
-            col_reps, col_repf = col_pnt + 1, col_pnt + 2
+
+        # 1. Identificar OS (primeira coluna com número entre 1 e 365)
+        c_os = r[0].replace(".0", "")
+        if c_os.isdigit() and 1 <= int(c_os) <= 365:
+            os_atual = int(c_os)
+
+        if not os_atual:
             continue
-        if len(r) <= col_pnt:
-            continue
-        c_os = r[col_os]
-        if c_os.replace(".0", "").isdigit() and 1 <= int(float(c_os)) <= 365:
-            os_atual = int(float(c_os))
-        c_dias = r[col_dias]
+
+        # 2. Identificar Dias da Semana (coluna 1)
+        c_dias = r[1] if len(r) > 1 else ""
         if c_dias and "Dias" not in c_dias:
             dias_atual = c_dias
-        if os_atual:
-            serv = r[col_serv] if len(r) > col_serv else ""
-            lapr = r[col_lapr] if len(r) > col_lapr else ""
-            hapr = r[col_hapr] if len(r) > col_hapr else ""
-            lret = r[col_lret] if len(r) > col_lret else ""
-            hret = r[col_hret] if len(r) > col_hret else ""
-            pnt = r[col_pnt] if len(r) > col_pnt else ""
-            reps = r[col_reps] if len(r) > col_reps else ""
-            repf = r[col_repf] if len(r) > col_repf else ""
-            obs_partes = [c for c in r[col_repf + 1:] if c and c != "*"] if len(r) > col_repf + 1 else []
-            obs = " ".join(obs_partes).strip()
 
-            eh_desc_ou_supra = ("DESCANSO" in serv.upper() or "SUPRA" in serv.upper())
-            na_sede = eh_local_sede(lret, sede_up)
-            # Marca apenas se existir um X explícito na coluna S ou F (ignora asteriscos *)
-            tem_x_s = (reps.strip().upper() == "X")
-            tem_x_f = (repf.strip().upper() == "X")
-            rep_s_ok = (not eh_desc_ou_supra) and tem_x_s
-            rep_f_ok = (not eh_desc_ou_supra) and tem_x_f and (not na_sede)
+        # 3. Remover asteriscos "*" soltos que o pdfplumber separa em colunas extra
+        # Mantemos o resto da linha alinhado independentemente de haver "*" ou não
+        r_sem_ast = [c for c in r[2:] if c != "*"]
 
-            if c_dias or serv or pnt:
-                dados.append({
-                    "OS": os_atual, "Dias": c_dias, "Dias_Efet": dias_atual,
-                    "LocalApr": lapr, "HoraApr": hapr, "Serv": serv,
-                    "LocalRet": lret, "HoraRet": hret, "PNT": pnt,
-                    "RepSede": rep_s_ok, "RepFora": rep_f_ok, "Obs": obs
-                })
+        # Procurar posições de todas as horas (HH:MM) nesta linha limpa
+        indices_horas = [i for i, val in enumerate(r_sem_ast) if _eh_hora_valida(val)]
+
+        lapr, hapr, serv, lret, hret, pnt = "", "", "", "", "", ""
+        reps_txt, repf_txt = "", ""
+
+        if len(indices_horas) >= 3:
+            # Linha completa: HoraApr, ..., HoraRet, PNT
+            idx_hapr = indices_horas[0]
+            idx_hret = indices_horas[-2]
+            idx_pnt = indices_horas[-1]
+
+            hapr = r_sem_ast[idx_hapr]
+            lapr = r_sem_ast[idx_hapr - 1] if idx_hapr > 0 else ""
+            serv = " ".join(x for x in r_sem_ast[idx_hapr + 1 : idx_hret - 1] if x).strip()
+            lret = r_sem_ast[idx_hret - 1] if idx_hret - 1 > idx_hapr else ""
+            hret = r_sem_ast[idx_hret]
+            pnt = r_sem_ast[idx_pnt]
+            resto_dir = r_sem_ast[idx_pnt + 1 :]
+
+        elif len(indices_horas) == 2:
+            # Pode ser:
+            # Caso A: HoraApr + PNT (ex: OS 33 ou OS 37 onde Ret. Prevista está vazia)
+            # Caso B: HoraRet + PNT (ex: linha de chegada do dia seguinte na OS 34/38/117)
+            i0, i1 = indices_horas[0], indices_horas[1]
+            # Se existir texto longo de serviço entre i0 e i1, i0 é HoraApr e i1 é PNT
+            meio = " ".join(x for x in r_sem_ast[i0 + 1 : i1] if x).strip()
+            if len(meio) >= 4:
+                lapr = r_sem_ast[i0 - 1] if i0 > 0 else ""
+                hapr = r_sem_ast[i0]
+                serv = meio
+                pnt = r_sem_ast[i1]
+            else:
+                # Caso B: apenas chegada e PNT (ou chegada sem PNT)
+                serv = " ".join(x for x in r_sem_ast[: max(0, i0 - 1)] if x).strip()
+                lret = r_sem_ast[i0 - 1] if i0 > 0 else ""
+                hret = r_sem_ast[i0]
+                pnt = r_sem_ast[i1]
+            resto_dir = r_sem_ast[i1 + 1 :]
+
+        elif len(indices_horas) == 1:
+            i0 = indices_horas[0]
+            # Se for SUPRA, o único HH:MM é o PNT (08:00 ou 00:00)
+            if any("SUPRA" in x.upper() for x in r_sem_ast[:i0]):
+                serv = "SUPRA"
+                pnt = r_sem_ast[i0]
+            else:
+                # Linha sem PNT explícito (ex: 2ª linha de turno partido OS 60/65 ou chegada 00:17 na OS 34/117)
+                texto_antes = " ".join(x for x in r_sem_ast[: max(0, i0 - 1)] if x).strip()
+                loc_cand = r_sem_ast[i0 - 1] if i0 > 0 else ""
+                if texto_antes:
+                    # Ex: "16830 FFO" -> loc_cand = "FFO", hora = "00:17"
+                    serv = texto_antes
+                    lret = loc_cand
+                    hret = r_sem_ast[i0]
+                else:
+                    # Ex: "COB | 22:00 | 4633 AVO-3401" -> Apresentação sem Retirada
+                    lapr = loc_cand
+                    hapr = r_sem_ast[i0]
+                    serv = " ".join(x for x in r_sem_ast[i0 + 1 :] if x).strip()
+            resto_dir = r_sem_ast[i0 + 1 :] if serv != " ".join(x for x in r_sem_ast[i0 + 1 :] if x).strip() else []
+
+        else:
+            # Sem horas (ex: "Descanso" ou "SUPRA" sem 08:00)
+            serv = " ".join(x for x in r_sem_ast if x and x.upper() != "X").strip()
+            resto_dir = [x for x in r_sem_ast if x.upper() == "X"]
+
+        # Extrair S / F / Obs de resto_dir (para ficheiros Excel)
+        obs_partes = []
+        if len(resto_dir) >= 2 and (resto_dir[0].upper() == "X" or resto_dir[1].upper() == "X"):
+            reps_txt = resto_dir[0]
+            repf_txt = resto_dir[1]
+            obs_partes = resto_dir[2:]
+        elif len(resto_dir) == 1 and resto_dir[0].upper() == "X":
+            # Quando só vem um X sem distinguir coluna, decide pelo local de retirada
+            if eh_local_sede(lret, sede_up):
+                reps_txt = "X"
+            else:
+                repf_txt = "X"
+        else:
+            obs_partes = [x for x in resto_dir if x.upper() != "X"]
+
+        obs = " ".join(obs_partes).strip()
+        eh_desc_ou_supra = ("DESCANSO" in serv.upper() or "SUPRA" in serv.upper())
+        na_sede = eh_local_sede(lret, sede_up)
+
+        rep_s_ok = (not eh_desc_ou_supra) and (reps_txt.strip().upper() == "X")
+        rep_f_ok = (not eh_desc_ou_supra) and (repf_txt.strip().upper() == "X") and (not na_sede)
+
+        if c_dias or serv or pnt or hret:
+            dados.append({
+                "OS": os_atual, "Dias": c_dias, "Dias_Efet": dias_atual,
+                "LocalApr": lapr, "HoraApr": hapr, "Serv": serv,
+                "LocalRet": lret, "HoraRet": hret, "PNT": pnt,
+                "RepSede": rep_s_ok, "RepFora": rep_f_ok, "Obs": obs
+            })
+
     return dados
+
 
 def identificar_deposito(texto, sede_sigla):
     t_up = texto.upper()
@@ -206,9 +285,11 @@ def identificar_deposito(texto, sede_sigla):
             return nome_cid
     return DEPOSITOS_CP.get(sede_sigla, sede_sigla)
 
+
 def ler_ficheiro_carregado(uploaded_file):
     nome, bytes_data = uploaded_file.name.lower(), uploaded_file.read()
     meta = {"Escala": "ORV CP", "Deposito": "NACIONAL", "Sede": "COB"}
+
     if nome.endswith(".pdf"):
         todas_linhas = []
         cruzes_coords = []
@@ -219,6 +300,7 @@ def ler_ficheiro_carregado(uploaded_file):
                 meta["Escala"] = m_esc.group(1)
                 meta["Sede"] = m_esc.group(1)[:3]
             meta["Deposito"] = identificar_deposito(txt1, meta["Sede"])
+
             for p_idx, pagina in enumerate(pdf.pages):
                 palavras = pagina.extract_words() or []
                 x_s, x_f = None, None
@@ -228,28 +310,42 @@ def ler_ficheiro_carregado(uploaded_file):
                         x_s = (w["x0"] + w["x1"]) / 2.0
                     elif t == "F" and w["top"] < 180 and w["x0"] > 450:
                         x_f = (w["x0"] + w["x1"]) / 2.0
+
                 if x_s is not None and x_f is not None:
                     meio_sf = (x_s + x_f) / 2.0
                     for w in palavras:
                         if w["text"].strip().upper() == "X" and (x_s - 18) <= w["x0"] <= (x_f + 18) and w["top"] > 120:
                             cx = (w["x0"] + w["x1"]) / 2.0
                             cruzes_coords.append((p_idx, w["top"], "S" if cx <= meio_sf else "F"))
+
                 for tabela in pagina.extract_tables():
                     todas_linhas.extend(tabela)
-        cruzes_coords.sort(key=lambda item: (item, item))
+
+        # Correção da ordenação (página, coordenada Y)
+        cruzes_coords.sort(key=lambda item: (item[0], item[1]))
         dados_pdf = processar_linhas_brutas(todas_linhas, sede=meta["Sede"])
-        # Sincroniza cada X do PDF apenas com linhas de serviço válido (nunca Descanso/Supra)
+
+        # Sincronização rigorosa com as cruzes reais do PDF
         idx_c = 0
         for item in dados_pdf:
             serv_u = item["Serv"].upper()
             if "DESCANSO" in serv_u or "SUPRA" in serv_u:
                 item["RepSede"], item["RepFora"] = False, False
                 continue
-            if (item["RepSede"] or item["RepFora"]) and idx_c < len(cruzes_coords):
+
+            # Linhas sem hora de retirada nem PNT (ex: 2ª linha de turno partido OS 60/65) não têm X
+            if not item["HoraRet"] and not item["PNT"]:
+                item["RepSede"], item["RepFora"] = False, False
+                continue
+
+            if idx_c < len(cruzes_coords):
                 _, _, lado = cruzes_coords[idx_c]
                 idx_c += 1
                 item["RepSede"] = (lado == "S")
                 item["RepFora"] = (lado == "F") and not eh_local_sede(item["LocalRet"], meta["Sede"])
+            else:
+                item["RepSede"], item["RepFora"] = False, False
+
         return dados_pdf, meta
 
     wb = openpyxl.load_workbook(io.BytesIO(bytes_data), data_only=True)
