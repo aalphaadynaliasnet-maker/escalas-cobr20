@@ -179,32 +179,25 @@ def processar_linhas_brutas(linhas, sede="COB"):
             pnt = r[col_pnt] if len(r) > col_pnt else ""
             reps = r[col_reps] if len(r) > col_reps else ""
             repf = r[col_repf] if len(r) > col_repf else ""
-            obs_partes = [c for c in r[col_repf + 1:] if c] if len(r) > col_repf + 1 else []
+            obs_partes = [c for c in r[col_repf + 1:] if c and c != "*"] if len(r) > col_repf + 1 else []
             obs = " ".join(obs_partes).strip()
 
-            lret_up = lret.strip().upper()
-            na_sede = eh_local_sede(lret_up, sede_up)
-            tem_x_sede = reps.upper() == "X"
-            tem_x_fora = repf.upper() == "X"
-            tem_x_extra = any(r[i].upper() == "X" for i in range(col_pnt + 1, len(r))) or obs.upper() == "X" or obs.upper().startswith("X ")
-
             eh_desc_ou_supra = ("DESCANSO" in serv.upper() or "SUPRA" in serv.upper())
-            if eh_desc_ou_supra or na_sede:
-                reps = "X" if (not eh_desc_ou_supra and (tem_x_sede or tem_x_fora or tem_x_extra)) else ""
-                repf = ""
-            else:
-                repf = "X" if (tem_x_fora and not tem_x_sede) else ""
-                reps = "X" if (tem_x_sede and not repf) else ""
+            na_sede = eh_local_sede(lret, sede_up)
+            # Marca apenas se existir um X explícito na coluna S ou F (ignora asteriscos *)
+            tem_x_s = (reps.strip().upper() == "X")
+            tem_x_f = (repf.strip().upper() == "X")
+            rep_s_ok = (not eh_desc_ou_supra) and tem_x_s
+            rep_f_ok = (not eh_desc_ou_supra) and tem_x_f and (not na_sede)
 
             if c_dias or serv or pnt:
                 dados.append({
                     "OS": os_atual, "Dias": c_dias, "Dias_Efet": dias_atual,
                     "LocalApr": lapr, "HoraApr": hapr, "Serv": serv,
                     "LocalRet": lret, "HoraRet": hret, "PNT": pnt,
-                    "RepSede": reps == "X", "RepFora": repf == "X", "Obs": obs
+                    "RepSede": rep_s_ok, "RepFora": rep_f_ok, "Obs": obs
                 })
     return dados
-
 
 def identificar_deposito(texto, sede_sigla):
     t_up = texto.upper()
@@ -218,7 +211,7 @@ def ler_ficheiro_carregado(uploaded_file):
     meta = {"Escala": "ORV CP", "Deposito": "NACIONAL", "Sede": "COB"}
     if nome.endswith(".pdf"):
         todas_linhas = []
-        lista_sf_pdf = []
+        cruzes_coords = []
         with pdfplumber.open(io.BytesIO(bytes_data)) as pdf:
             txt1 = next(iter(pdf.pages)).extract_text() or ""
             m_esc = re.search(r'\b([A-Z]{3}R\d{2})\b', txt1)
@@ -226,7 +219,7 @@ def ler_ficheiro_carregado(uploaded_file):
                 meta["Escala"] = m_esc.group(1)
                 meta["Sede"] = m_esc.group(1)[:3]
             meta["Deposito"] = identificar_deposito(txt1, meta["Sede"])
-            for pagina in pdf.pages:
+            for p_idx, pagina in enumerate(pdf.pages):
                 palavras = pagina.extract_words() or []
                 x_s, x_f = None, None
                 for w in palavras:
@@ -237,34 +230,27 @@ def ler_ficheiro_carregado(uploaded_file):
                         x_f = (w["x0"] + w["x1"]) / 2.0
                 if x_s is not None and x_f is not None:
                     meio_sf = (x_s + x_f) / 2.0
-                    cruzes_pag = [w for w in palavras if w["text"].strip().upper() == "X" and (x_s - 20) <= w["x0"] <= (x_f + 20) and w["top"] > 120]
-                    cruzes_pag.sort(key=lambda item: item["top"])
-                    for w in cruzes_pag:
-                        cx = (w["x0"] + w["x1"]) / 2.0
-                        lista_sf_pdf.append("S" if cx <= meio_sf else "F")
+                    for w in palavras:
+                        if w["text"].strip().upper() == "X" and (x_s - 18) <= w["x0"] <= (x_f + 18) and w["top"] > 120:
+                            cx = (w["x0"] + w["x1"]) / 2.0
+                            cruzes_coords.append((p_idx, w["top"], "S" if cx <= meio_sf else "F"))
                 for tabela in pagina.extract_tables():
                     todas_linhas.extend(tabela)
+        cruzes_coords.sort(key=lambda item: (item, item))
         dados_pdf = processar_linhas_brutas(todas_linhas, sede=meta["Sede"])
-        idx_cruz = 0
+        # Sincroniza cada X do PDF apenas com linhas de serviço válido (nunca Descanso/Supra)
+        idx_c = 0
         for item in dados_pdf:
-            if (item["RepSede"] or item["RepFora"]) and idx_cruz < len(lista_sf_pdf):
-                tipo_sf = lista_sf_pdf[idx_cruz]
-                idx_cruz += 1
-                item["RepSede"] = (tipo_sf == "S")
-                item["RepFora"] = (tipo_sf == "F") and not eh_local_sede(item["LocalRet"], meta["Sede"])
+            serv_u = item["Serv"].upper()
+            if "DESCANSO" in serv_u or "SUPRA" in serv_u:
+                item["RepSede"], item["RepFora"] = False, False
+                continue
+            if (item["RepSede"] or item["RepFora"]) and idx_c < len(cruzes_coords):
+                _, _, lado = cruzes_coords[idx_c]
+                idx_c += 1
+                item["RepSede"] = (lado == "S")
+                item["RepFora"] = (lado == "F") and not eh_local_sede(item["LocalRet"], meta["Sede"])
         return dados_pdf, meta
-
-        with pdfplumber.open(io.BytesIO(bytes_data)) as pdf:
-            txt1 = next(iter(pdf.pages)).extract_text() or ""
-            m_esc = re.search(r'\b([A-Z]{3}R\d{2})\b', txt1)
-            if m_esc:
-                meta["Escala"] = m_esc.group(1)
-                meta["Sede"] = m_esc.group(1)[:3]
-                meta["Deposito"] = identificar_deposito(txt1, meta["Sede"])
-            for pagina in pdf.pages:
-                for tabela in pagina.extract_tables():
-                    todas_linhas.extend(tabela)
-        return processar_linhas_brutas(todas_linhas, sede=meta["Sede"]), meta
 
     wb = openpyxl.load_workbook(io.BytesIO(bytes_data), data_only=True)
     for sheet in wb.sheetnames:
@@ -274,10 +260,11 @@ def ler_ficheiro_carregado(uploaded_file):
         if m_esc:
             meta["Escala"] = m_esc.group(1)
             meta["Sede"] = m_esc.group(1)[:3]
-            meta["Deposito"] = identificar_deposito(txt_topo, meta["Sede"])
+        meta["Deposito"] = identificar_deposito(txt_topo, meta["Sede"])
         if any(any("Dias da Semana" in c for c in l) for l in linhas):
             return processar_linhas_brutas(linhas, sede=meta["Sede"]), meta
     return [], meta
+
 
 def obter_total_os(dados):
     return max([x["OS"] for x in dados], default=120)
@@ -297,12 +284,9 @@ def calcular_semanas_detalhado(dados, data_ini_str, max_os):
             serv_u = str(x.get("Serv", "")).upper()
             m_pnt = re.match(r'^(\d{1,2}):(\d{2})', str(x.get("PNT", "")).strip())
             mins_linha = int(m_pnt.group(1)) * 60 + int(m_pnt.group(2)) if m_pnt else 0
-            if mins_linha > 585:
-                mins_linha = 480 if "SUPRA" in serv_u else 0
-            elif mins_linha == 0 and "SUPRA" in serv_u:
+            if mins_linha == 0 and "SUPRA" in serv_u:
                 mins_linha = 480
-            if reg not in por_regra or mins_linha > por_regra[reg]:
-                por_regra[reg] = mins_linha
+            por_regra[reg] = por_regra.get(reg, 0) + mins_linha
 
         lista_regras = []
         for reg, mins in por_regra.items():
@@ -338,26 +322,6 @@ def calcular_semanas_detalhado(dados, data_ini_str, max_os):
         lista_semanas.append(mins_sem)
     return lista_semanas
 
-    for sem in range(max_os):
-        mins_sem = 0
-        for d in range(7):
-            dia_abs = sem * 7 + d
-            dt = base + timedelta(days=dia_abs)
-            de = 1 if dt.weekday() == 6 else dt.weekday() + 2
-            tp = (
-                'F' if dt.strftime("%Y-%m-%d") in FERIADOS else (
-                    'V' if (dt + timedelta(days=1)).strftime("%Y-%m-%d") in FERIADOS else (
-                        'S' if (dt - timedelta(days=1)).strftime("%Y-%m-%d") in FERIADOS else 'N'
-                    )
-                )
-            )
-            os_do_dia = (dia_abs % max_os) + 1
-            for pv, mins in regras_os[os_do_dia]:
-                if (de, tp) in pv:
-                    mins_sem += mins
-                    break
-        lista_semanas.append(mins_sem)
-    return lista_semanas
 def calcular_indicadores_dia(dados, max_os):
     regras_os = {os_n: [] for os_n in range(1, max_os + 1)}
     for os_n in range(1, max_os + 1):
@@ -632,6 +596,31 @@ def gerar_pdf_nativo(lista_os_alt, lista_cb_mov, lista_rep_alt, balanco_rows, di
             pdf.cell(w, 6, limpar_latin1(val), border=1, align="C", fill=True)
         pdf.ln()
     return bytes(pdf.output())
+def gerar_pdf_impacto_simulacao(linhas_comp, resumo_infracoes, titulo_esc="COBR20"):
+    pdf = PDFComAssinatura(titulo_escala=titulo_esc, orientation="L", unit="mm", format="A4")
+    pdf.alias_nb_pages()
+    pdf.set_auto_page_break(auto=True, margin=14)
+    pdf.add_page()
+    pdf.set_font("Helvetica", "B", 13)
+    pdf.set_text_color(31, 78, 120)
+    pdf.cell(0, 8, limpar_latin1(f"Relatório de Impacto de Simulação - Escala {titulo_esc}"), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(2)
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.cell(0, 7, limpar_latin1("1. Auditoria de Regras (Repouso Sede 14h | Fora 9h | TR 45m | PNT 6h-9h)"), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "", 9)
+    pdf.set_text_color(20, 20, 20)
+    for inf in resumo_infracoes:
+        pdf.multi_cell(0, 6, limpar_latin1(f"- {inf}"))
+    pdf.ln(3)
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.set_text_color(31, 78, 120)
+    pdf.cell(0, 7, limpar_latin1("2. Linhas Simuladas"), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "", 8.5)
+    pdf.set_text_color(20, 20, 20)
+    for os_s, orig_t, edit_t in linhas_comp:
+        pdf.multi_cell(0, 6, limpar_latin1(f"{os_s}: {edit_t}"))
+    return bytes(pdf.output())
+    
 def converter_pdf_para_excel_validado(uploaded_pdf):
     bytes_data = uploaded_pdf.read()
     todas_linhas = []
