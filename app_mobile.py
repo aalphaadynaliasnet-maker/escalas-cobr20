@@ -145,55 +145,23 @@ def eh_local_sede(local_str, sede_up):
     )
 def processar_linhas_brutas(linhas, sede="COB"):
     dados, os_atual, dias_atual = [], None, ""
-    col_os, col_dias, col_lapr, col_hapr, col_serv, col_lret, col_hret, col_pnt, col_reps, col_repf, col_obs = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
-    lixo = (
-        "EM VIGOR", "ALTERAÇÃO", "CATEGORIA", "DEPÓSITO",
-        "Planeamento", "Versão electrónica", "F.500.02", "Revisão e Venda",
-        "Regime de frequência", "alterações nas circulações", "Ordem de Serviço/Regime", "dem de Serviço"
-    )
-    sede_up = str(sede or "COB").strip().upper()
+    sede_up = str(sede).strip().upper()
+    col_os, col_dias, col_lapr, col_hapr, col_serv, col_lret, col_hret, col_pnt, col_reps, col_repf = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9
+    lixo = ("EM VIGOR", "ALTERAÇÃO", "CATEGORIA", "DEPÓSITO", "Planeamento", "Versão electrónica", "F.500.02", "Revisão e Venda", "Local", "Hora")
     for r in linhas:
-        r_raw = [str(c) if c is not None else "" for c in r]
-        r = [re.sub(r'\s+', ' ', c).strip() for c in r_raw]
+        r = [re.sub(r'\s+', ' ', str(c)).strip() if c is not None else "" for c in r]
         if not any(r) or any(p in " ".join(r) for p in lixo):
             continue
-
         if any("Dias da Semana" in c for c in r):
             for idx, txt in enumerate(r):
                 if txt == "OS": col_os = idx
                 elif "Dias da Semana" in txt: col_dias = idx
                 elif "Designação" in txt: col_serv = idx
                 elif "PNT" in txt: col_pnt = idx
-                elif txt == "REP":
-                    col_reps = idx
-                    col_repf = idx + 1
             col_lapr, col_hapr = col_dias + 1, col_dias + 2
             col_lret, col_hret = max(0, col_pnt - 2), max(0, col_pnt - 1)
-            if "REP" not in r:
-                col_reps, col_repf = col_pnt + 1, col_pnt + 2
-            col_obs = col_repf + 1
+            col_reps, col_repf = col_pnt + 1, col_pnt + 2
             continue
-
-        if "S" in r and "F" in r and ("Local" in r or "Hora" in r):
-            locais_idx = [i for i, t in enumerate(r) if t == "Local"]
-            horas_idx = [i for i, t in enumerate(r) if t == "Hora"]
-            if len(locais_idx) >= 2:
-                col_lapr, col_lret = locais_idx, locais_idx
-            elif len(locais_idx) == 1 and locais_idx > col_serv:
-                col_lret = locais_idx
-            if len(horas_idx) >= 2:
-                col_hapr, col_hret = horas_idx, horas_idx
-            elif len(horas_idx) == 1 and horas_idx > col_serv:
-                col_hret = horas_idx
-
-            for idx, txt in enumerate(r):
-                if txt == "S" and idx > col_pnt:
-                    col_reps = idx
-                elif txt == "F" and idx > col_reps:
-                    col_repf = idx
-                    col_obs = idx + 1
-            continue
-
         if len(r) <= col_pnt:
             continue
         c_os = r[col_os]
@@ -202,7 +170,6 @@ def processar_linhas_brutas(linhas, sede="COB"):
         c_dias = r[col_dias]
         if c_dias and "Dias" not in c_dias:
             dias_atual = c_dias
-
         if os_atual:
             serv = r[col_serv] if len(r) > col_serv else ""
             lapr = r[col_lapr] if len(r) > col_lapr else ""
@@ -229,44 +196,15 @@ def processar_linhas_brutas(linhas, sede="COB"):
                 repf = "X" if (tem_x_fora and not tem_x_sede) else ""
                 reps = "X" if (tem_x_sede and not repf) else ""
 
-            if not re.match(r'^[A-Za-zÀ-ÿ\s\-\.]{2,20}$', lret):
-                for idx_busc in range(col_serv + 1, col_pnt):
-                    cand = r[idx_busc].strip()
-                    if re.match(r'^[A-Z]{3}$', cand):
-                        lret = cand
-                        break
-
-            obs_partes = [c for c in r[col_repf + 1:] if c] if len(r) > col_repf + 1 else []
-            obs = " ".join(obs_partes).strip()
-
-            lret_up = lret.strip().upper()
-            na_sede = eh_local_sede(lret_up, sede_up)
-
-            tem_x_sede = reps.upper() == "X"
-            tem_x_fora = repf.upper() == "X"
-            tem_x_extra = any(r[i].upper() == "X" for i in range(col_pnt + 1, len(r))) or obs.upper() == "X" or obs.upper().startswith("X ")
-
-            if obs.upper() == "X" or obs.upper().startswith("X "):
-                obs = "" if obs.upper() == "X" else obs[2:].strip()
-
-                    # Validação rigorosa: só marca REP F se existir mesmo um X na coluna F e o local não for a sede
-        eh_desc_ou_supra = ("DESCANSO" in serv.upper() or "SUPRA" in serv.upper())
-        if eh_desc_ou_supra or na_sede:
-            reps = "X" if (not eh_desc_ou_supra and (tem_x_sede or tem_x_fora or tem_x_extra)) else ""
-            repf = ""
-        else:
-            repf = "X" if (tem_x_fora and not tem_x_sede) else ""
-            reps = "X" if (tem_x_sede and not repf) else ""
-
-
             if c_dias or serv or pnt:
                 dados.append({
                     "OS": os_atual, "Dias": c_dias, "Dias_Efet": dias_atual,
                     "LocalApr": lapr, "HoraApr": hapr, "Serv": serv,
                     "LocalRet": lret, "HoraRet": hret, "PNT": pnt,
-                    "RepSede": reps.upper() == "X", "RepFora": repf.upper() == "X", "Obs": obs
+                    "RepSede": reps == "X", "RepFora": repf == "X", "Obs": obs
                 })
     return dados
+
 
 def identificar_deposito(texto, sede_sigla):
     t_up = texto.upper()
