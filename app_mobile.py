@@ -286,7 +286,7 @@ def ler_ficheiro_carregado(uploaded_file):
         dados_pdf = []
         os_atual, dias_atual = None, ""
         with pdfplumber.open(io.BytesIO(bytes_data)) as pdf:
-            txt1 = pdf.pages.extract_text() or ""
+            txt1 = pdf.pages[0].extract_text() or ""
             m_esc = re.search(r'\b([A-Z]{3}R\d{2})\b', txt1)
             if m_esc:
                 meta["Escala"] = m_esc.group(1)
@@ -321,7 +321,6 @@ def ler_ficheiro_carregado(uploaded_file):
                         _, y_top, _, y_bot = row_obj.bbox
                         rows_com_y.append([y_top, y_bot, r_txt, None])
 
-                    # Associa cada X da página à linha mais próxima que contenha a coordenada Y
                     for cy, lado in cruzes_pag:
                         melhor_idx = None
                         melhor_dist = 999.0
@@ -332,7 +331,7 @@ def ler_ficheiro_carregado(uploaded_file):
                                     melhor_dist = dist
                                     melhor_idx = idx_r
                         if melhor_idx is not None:
-                            rows_com_y[melhor_idx] = lado
+                            rows_com_y[melhor_idx][3] = lado
 
                     for _, _, r_txt, lado_encontrado in rows_com_y:
                         item, os_atual, dias_atual = _parsear_unica_linha(
@@ -355,6 +354,7 @@ def ler_ficheiro_carregado(uploaded_file):
         if any(any("Dias da Semana" in c for c in l) for l in linhas):
             return processar_linhas_brutas(linhas, sede=meta["Sede"]), meta
     return [], meta
+
 
 def obter_total_os(dados):
     return max([x["OS"] for x in dados], default=120)
