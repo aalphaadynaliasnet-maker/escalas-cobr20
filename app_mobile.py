@@ -973,7 +973,7 @@ aba_comp, aba_edit, aba_conv = st.tabs(["📊 Comparar Escalas", "✏ Editor & S
 with aba_comp:
     arq_ant = st.file_uploader("1. Escala Anterior (Excel ou PDF)", type=["xlsx", "pdf"], key="ant")
     arq_nov = st.file_uploader("2. Escala Nova (Excel ou PDF)", type=["xlsx", "pdf"], key="nov")
-    data_ini = st.date_input("Início da Escala (Dom)", value=datetime(2026, 11, 15))
+    data_ini = st.date_input("Início da Escala (Dom)", value=datetime(2026, 11, 22))
     if arq_nov:
         d_preview, meta_nov = ler_ficheiro_carregado(arq_nov)
         arq_nov.seek(0)
