@@ -286,7 +286,7 @@ def ler_ficheiro_carregado(uploaded_file):
         dados_pdf = []
         os_atual, dias_atual = None, ""
         with pdfplumber.open(io.BytesIO(bytes_data)) as pdf:
-            txt1 = pdf.pages[0].extract_text() or ""
+            txt1 = pdf.pages.extract_text() or ""
             m_esc = re.search(r'\b([A-Z]{3}R\d{2})\b', txt1)
             if m_esc:
                 meta["Escala"] = m_esc.group(1)
@@ -313,19 +313,28 @@ def ler_ficheiro_carregado(uploaded_file):
                             cy = (w["top"] + w["bottom"]) / 2.0
                             cruzes_pag.append((cy, "S" if cx <= meio_sf else "F"))
 
-                # Usa find_tables() para obter a caixa vertical exata (top, bottom) de cada linha
                 tabelas_obj = pagina.find_tables() or []
                 for tab_obj in tabelas_obj:
                     linhas_texto = tab_obj.extract()
+                    rows_com_y = []
                     for row_obj, r_txt in zip(tab_obj.rows, linhas_texto):
                         _, y_top, _, y_bot = row_obj.bbox
-                        # Procura se existe algum X dentro da altura exata desta linha
-                        lado_encontrado = None
-                        for cy, lado in cruzes_pag:
-                            if (y_top - 1.5) <= cy <= (y_bot + 1.5):
-                                lado_encontrado = lado
-                                break
+                        rows_com_y.append([y_top, y_bot, r_txt, None])
 
+                    # Associa cada X da página à linha mais próxima que contenha a coordenada Y
+                    for cy, lado in cruzes_pag:
+                        melhor_idx = None
+                        melhor_dist = 999.0
+                        for idx_r, (yt, yb, r_txt, _) in enumerate(rows_com_y):
+                            if (yt - 3.0) <= cy <= (yb + 3.0):
+                                dist = abs(cy - (yt + yb) / 2.0)
+                                if dist < melhor_dist:
+                                    melhor_dist = dist
+                                    melhor_idx = idx_r
+                        if melhor_idx is not None:
+                            rows_com_y[melhor_idx] = lado
+
+                    for _, _, r_txt, lado_encontrado in rows_com_y:
                         item, os_atual, dias_atual = _parsear_unica_linha(
                             r_txt, os_atual, dias_atual, sede_up, lado_pdf=lado_encontrado
                         )
@@ -841,6 +850,16 @@ def verificar_acesso():
     return False
 
 
+def _pares_repouso_fora(linhas_os):
+    pares = set()
+    for x in linhas_os:
+        if x.get("RepFora"):
+            loc = str(x.get("LocalRet") or "").strip().upper()
+            for d, tp in expandir(x.get("Dias_Efet", "")):
+                pares.add((d, tp, loc))
+    return pares
+
+
 def processar_comparacao_mobile(d_ant, d_nov, data_ini_str, titulo_esc="COBR20"):
     max_os = max(obter_total_os(d_ant), obter_total_os(d_nov))
     sems_ant = calcular_semanas_detalhado(d_ant, data_ini_str, max_os)
@@ -853,8 +872,10 @@ def processar_comparacao_mobile(d_ant, d_nov, data_ini_str, titulo_esc="COBR20")
         tn = "\n".join(f"- [{x['Dias']}] {x['Serv']} ({x['PNT'][:5]}){' [REP FORA: '+x['LocalRet']+']' if x['RepFora'] else ''}" for x in sn if x["Dias"] or x["Serv"])
         rep_a = sorted(set(f"{x['Dias_Efet']} ({x['LocalRet']})" for x in sa if x["RepFora"]))
         rep_n = sorted(set(f"{x['Dias_Efet']} ({x['LocalRet']})" for x in sn if x["RepFora"]))
-        if rep_a != rep_n:
-            rep_alt.append((os_n, rep_a, rep_n))
+        pares_rep_a = _pares_repouso_fora(sa)
+        pares_rep_n = _pares_repouso_fora(sn)
+        if pares_rep_a != pares_rep_n:
+            rep_alt.append((os_n, rep_a, rep_n, pares_rep_a, pares_rep_n))
         for x in sa:
             for cb in comboios(x["Serv"]): c_ant.setdefault(cb, set()).add(os_n)
         for x in sn:
@@ -877,11 +898,20 @@ def processar_comparacao_mobile(d_ant, d_nov, data_ini_str, titulo_esc="COBR20")
             else: mv, cor, cb_trf = "TRANSFERIDO", (255, 235, 156), cb_trf + 1
             lista_cb_mov.append((cb, mv, saiu, entrou, ", ".join(f"OS {x}" for x in oa) or "-", ", ".join(f"OS {x}" for x in on) or "-", cor))
 
-    for os_n, ra, rn in rep_alt:
-        if len(rn) > len(ra): st_r, cor = "GANHOU REPOUSO", (198, 239, 206)
-        elif len(rn) < len(ra): st_r, cor = "PERDEU REPOUSO", (255, 199, 206)
-        else: st_r, cor = "ALTEROU REP FORA", (217, 225, 242)
-        lista_rep_alt.append((f"OS {os_n:03d}", st_r, ", ".join(ra) if ra else "Sem rep. fora", ", ".join(rn) if rn else "Sem rep. fora", cor))
+    for os_n, ra, rn, pa, pn in rep_alt:
+        if len(pn) > len(pa) and pa.issubset(pn):
+            st_r, cor = "GANHOU REPOUSO", (198, 239, 206)
+        elif len(pn) < len(pa) and pn.issubset(pa):
+            st_r, cor = "PERDEU REPOUSO", (255, 199, 206)
+        else:
+            st_r, cor = "ALTEROU REP FORA", (217, 225, 242)
+        lista_rep_alt.append((
+            f"OS {os_n:03d}",
+            st_r,
+            ", ".join(ra) if ra else "Sem rep. fora",
+            ", ".join(rn) if rn else "Sem rep. fora",
+            cor
+        ))
 
     m_ant, m_nov = sum(sems_ant) / float(max_os), sum(sems_nov) / float(max_os)
     rep_tot_ant, rep_tot_nov = contar_repousos_escala(d_ant, max_os), contar_repousos_escala(d_nov, max_os)
@@ -946,6 +976,7 @@ def processar_comparacao_mobile(d_ant, d_nov, data_ini_str, titulo_esc="COBR20")
     pdf_so_os = gerar_pdf_nativo(lista_os_alt, lista_cb_mov, lista_rep_alt, balanco_rows, dist_rows, sem_rows, titulo_esc=titulo_esc, so_os=True)
     resumo = {"rep_ant": rep_tot_ant, "rep_nov": rep_tot_nov, "dif_rep": dif_rep, "scb": scb, "sos": sos, "h_ant": fmt_hm(m_ant), "h_nov": fmt_hm(m_nov)}
     return pdf_completo, pdf_so_os, resumo
+
 aplicar_visual_cp("alfa-pendular-wext3_856.jpg")
 if not verificar_acesso():
     st.stop()
