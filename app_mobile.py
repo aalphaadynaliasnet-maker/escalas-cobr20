@@ -832,63 +832,26 @@ def gerar_pdf_impacto_simulacao(linhas_comp, resumo_infracoes, titulo_esc="COBR2
         pdf.multi_cell(0, 6, limpar_latin1(f"{os_s}: {edit_t}"))
     return bytes(pdf.output())
     
-def converter_pdf_para_excel_validado(uploaded_pdf):
-    bytes_data = uploaded_pdf.read()
-    todas_linhas = []
-    data_vigor, num_alt, cod_esc = "22/11/2026", "ALTERAÇÃO", "ORV_CP"
-    mapa_sf_exato = []
+    data_inicio_orig = "31/05/2020"
+    m_dt_orig = re.search(r'EM VIGOR DESDE[^\d]*(\d{2}/\d{2}/\d{4})', txt_p1)
+    if m_dt_orig:
+        data_inicio_orig = m_dt_orig.group(1)
 
-    with pdfplumber.open(io.BytesIO(bytes_data)) as pdf:
-        txt_p1 = pdf.pages[0].extract_text() or ""
-        m_dt = re.search(r'\b(\d{2}/\d{2}/\d{4})\b', txt_p1)
-        if m_dt: data_vigor = m_dt.group(1)
-        m_al = re.search(r'(\d+ª\s+ALTERAÇÃO)', txt_p1)
-        if m_al: num_alt = m_al.group(1)
-        m_es = re.search(r'\b([A-Z]{3}R\d{2})\b', txt_p1)
-        if m_es: cod_esc = m_es.group(1)
-
-        for pag in pdf.pages:
-            palavras = pag.extract_words() or []
-            cab_s = [w for w in palavras if w["text"].strip() == "S" and w["x0"] > 450 and w["top"] < 200]
-            cab_f = [w for w in palavras if w["text"].strip() == "F" and w["x0"] > 450 and w["top"] < 200]
-
-            if cab_s and cab_f:
-                x_s = (cab_s[0]["x0"] + cab_s[0]["x1"]) / 2.0
-                x_f = (cab_f[0]["x0"] + cab_f[0]["x1"]) / 2.0
-                limite_sf = (x_s + x_f) / 2.0
-                y_ini = max(cab_s[0]["bottom"], cab_f[0]["bottom"])
-
-                xs_pag = [w for w in palavras if w["text"].strip().upper() == "X" and (x_s - 20) <= w["x0"] <= (x_f + 20) and w["top"] > y_ini]
-                for w_x in xs_pag:
-                    cy = (w_x["top"] + w_x["bottom"]) / 2.0
-                    cx = (w_x["x0"] + w_x["x1"]) / 2.0
-                    lado = "S" if cx <= limite_sf else "F"
-                    horas_linha = [
-                        w["text"].strip() for w in palavras
-                        if abs(((w["top"] + w["bottom"]) / 2.0) - cy) < 5 and re.match(r'^\d{1,2}:\d{2}', w["text"].strip())
-                    ]
-                    mapa_sf_exato.append((tuple(horas_linha), lado))
-
-            # Evita juntar linhas seguidas (ex: OS 46 e OS 51)
-            for tabela in pag.extract_tables({"vertical_strategy": "lines", "horizontal_strategy": "lines"}):
-                todas_linhas.extend(tabela)
-
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = cod_esc
-    verde_cp = PatternFill("solid", fgColor="1B4F3E")
-    fonte_branca = Font(name="Calibri", size=9, bold=True, color="FFFFFF")
-    fonte_bold = Font(name="Calibri", size=9, bold=True, color="000000")
-    fonte_norm = Font(name="Calibri", size=9, bold=False, color="000000")
-    borda_fina = Border(left=Side(style="thin"), right=Side(style="thin"), top=Side(style="thin"), bottom=Side(style="thin"))
-    centro = Alignment(horizontal="center", vertical="center", wrap_text=True)
-    esq = Alignment(horizontal="left", vertical="center", wrap_text=True)
+    sede_conv = cod_esc[:3] if len(cod_esc) >= 3 else "COB"
+    nome_deposito = identificar_deposito(txt_p1, sede_conv)
 
     ws.append(["EM VIGOR DESDE", "CATEGORIA", "", f"{num_alt} EM VIGOR A PARTIR DE:", "", "ESCALA", "DEPÓSITO DE REVISÃO", "", "", "", ""])
-    ws.append(["31/05/2020", "Operador de Revisão e Venda", "", data_vigor, "", cod_esc, "NACIONAL CP", "", "", "", ""])
+    ws.append([data_inicio_orig, "Operador de Revisão e Venda", "", data_vigor, "", cod_esc, nome_deposito, "", "", "", ""])
     ws.append([""] * 11)
     ws.append(["OS", "Dias da Semana", "Apresentação", "", "Designação dos Serviços", "Ret. Prevista", "", "PNT", "REP", "", "Obs"])
     ws.append(["", "", "Local", "Hora", "", "Local", "Hora", "", "S", "F", ""])
+
+    # Alturas proporcionais para os cabeçalhos ficarem limpos e legíveis
+    ws.row_dimensions[1].height = 22
+    ws.row_dimensions[2].height = 24
+    ws.row_dimensions[3].height = 8
+    ws.row_dimensions[4].height = 20
+    ws.row_dimensions[5].height = 18
 
     for r_idx in (1, 4, 5):
         for c_idx in range(1, 12):
