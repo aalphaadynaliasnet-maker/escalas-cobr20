@@ -922,7 +922,7 @@ def gerar_pdf_impacto_simulacao(linhas_comp, resumo_infracoes, titulo_esc="COBR2
     wb.save(out)
     return out.getvalue(), len(os_encontradas), tot_esp, em_falta
     
-   def converter_pdf_para_excel_validado(uploaded_pdf):
+def converter_pdf_para_excel_validado(uploaded_pdf):
     bytes_data = uploaded_pdf.read()
     todas_linhas = []
     data_vigor, num_alt, cod_esc = "22/11/2026", "ALTERAÇÃO", "ORV_CP"
