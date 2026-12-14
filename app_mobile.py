@@ -310,7 +310,7 @@ def processar_linhas_brutas(linhas, sede="COB"):
         if c_dias and "Dias" not in c_dias:
             dias_atual = c_dias
 
-                if os_atual:
+        if os_atual:
             # Remove a coluna fantasma do asterisco azul '*' que o pdfplumber cria antes de Ret. Prevista
             r_limpo = [c for c in r if c != "*"]
             # Ajusta índices após remover o '*'
