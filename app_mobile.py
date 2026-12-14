@@ -921,6 +921,145 @@ def gerar_pdf_impacto_simulacao(linhas_comp, resumo_infracoes, titulo_esc="COBR2
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue(), len(os_encontradas), tot_esp, em_falta
+    
+   def converter_pdf_para_excel_validado(uploaded_pdf):
+    bytes_data = uploaded_pdf.read()
+    todas_linhas = []
+    data_vigor, num_alt, cod_esc = "22/11/2026", "ALTERAÇÃO", "ORV_CP"
+    mapa_sf_exato = []
+
+    with pdfplumber.open(io.BytesIO(bytes_data)) as pdf:
+        txt_p1 = pdf.pages[0].extract_text() or ""
+        m_dt = re.search(r'\b(\d{2}/\d{2}/\d{4})\b', txt_p1)
+        if m_dt: data_vigor = m_dt.group(1)
+        m_al = re.search(r'(\d+ª\s+ALTERAÇÃO)', txt_p1)
+        if m_al: num_alt = m_al.group(1)
+        m_es = re.search(r'\b([A-Z]{3}R\d{2})\b', txt_p1)
+        if m_es: cod_esc = m_es.group(1)
+
+        for pag in pdf.pages:
+            palavras = pag.extract_words() or []
+            cab_s = [w for w in palavras if w["text"].strip() == "S" and w["x0"] > 450 and w["top"] < 200]
+            cab_f = [w for w in palavras if w["text"].strip() == "F" and w["x0"] > 450 and w["top"] < 200]
+
+            if cab_s and cab_f:
+                x_s = (cab_s[0]["x0"] + cab_s[0]["x1"]) / 2.0
+                x_f = (cab_f[0]["x0"] + cab_f[0]["x1"]) / 2.0
+                limite_sf = (x_s + x_f) / 2.0
+                y_ini = max(cab_s[0]["bottom"], cab_f[0]["bottom"])
+
+                xs_pag = [w for w in palavras if w["text"].strip().upper() == "X" and (x_s - 20) <= w["x0"] <= (x_f + 20) and w["top"] > y_ini]
+                for w_x in xs_pag:
+                    cy = (w_x["top"] + w_x["bottom"]) / 2.0
+                    cx = (w_x["x0"] + w_x["x1"]) / 2.0
+                    lado = "S" if cx <= limite_sf else "F"
+                    horas_linha = [
+                        w["text"].strip() for w in palavras
+                        if abs(((w["top"] + w["bottom"]) / 2.0) - cy) < 5 and re.match(r'^\d{1,2}:\d{2}', w["text"].strip())
+                    ]
+                    mapa_sf_exato.append((tuple(horas_linha), lado))
+
+            for tabela in pag.extract_tables({"vertical_strategy": "lines", "horizontal_strategy": "lines"}):
+                todas_linhas.extend(tabela)
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = cod_esc
+    verde_cp = PatternFill("solid", fgColor="1B4F3E")
+    fonte_branca = Font(name="Calibri", size=9, bold=True, color="FFFFFF")
+    fonte_bold = Font(name="Calibri", size=9, bold=True, color="000000")
+    fonte_norm = Font(name="Calibri", size=9, bold=False, color="000000")
+    borda_fina = Border(left=Side(style="thin"), right=Side(style="thin"), top=Side(style="thin"), bottom=Side(style="thin"))
+    centro = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    esq = Alignment(horizontal="left", vertical="center", wrap_text=True)
+
+    data_inicio_orig = "31/05/2020"
+    m_dt_orig = re.search(r'EM VIGOR DESDE[^\d]*(\d{2}/\d{2}/\d{4})', txt_p1)
+    if m_dt_orig:
+        data_inicio_orig = m_dt_orig.group(1)
+
+    sede_conv = cod_esc[:3] if len(cod_esc) >= 3 else "COB"
+    nome_deposito = identificar_deposito(txt_p1, sede_conv)
+
+    ws.append(["EM VIGOR DESDE", "CATEGORIA", "", f"{num_alt} EM VIGOR A PARTIR DE:", "", "ESCALA", "DEPÓSITO DE REVISÃO", "", "", "", ""])
+    ws.append([data_inicio_orig, "Operador de Revisão e Venda", "", data_vigor, "", cod_esc, nome_deposito, "", "", "", ""])
+    ws.append([""] * 11)
+    ws.append(["OS", "Dias da Semana", "Apresentação", "", "Designação dos Serviços", "Ret. Prevista", "", "PNT", "REP", "", "Obs"])
+    ws.append(["", "", "Local", "Hora", "", "Local", "Hora", "", "S", "F", ""])
+
+    ws.row_dimensions[1].height = 22
+    ws.row_dimensions[2].height = 24
+    ws.row_dimensions[3].height = 8
+    ws.row_dimensions[4].height = 20
+    ws.row_dimensions[5].height = 18
+
+    for r_idx in (1, 4, 5):
+        for c_idx in range(1, 12):
+            cell = ws.cell(row=r_idx, column=c_idx)
+            cell.fill, cell.font, cell.alignment, cell.border = verde_cp, fonte_branca, centro, borda_fina
+    for c_idx in range(1, 12):
+        cell = ws.cell(row=2, column=c_idx)
+        cell.font, cell.alignment, cell.border = fonte_bold, centro, borda_fina
+
+    for rng in ("C1:E1", "C2:E2", "G1:K1", "G2:K2", "A4:A5", "B4:B5", "C4:D4", "E4:E5", "F4:G4", "H4:H5", "I4:J4", "K4:K5"):
+        ws.merge_cells(rng)
+
+    dados_extraidos = processar_linhas_brutas(todas_linhas, sede=sede_conv)
+    os_encontradas, os_atual, inicio_os_row = set(), None, None
+
+    for item in dados_extraidos:
+        os_num = item["OS"]
+        if os_num != os_atual:
+            if os_atual and inicio_os_row and ws.max_row > inicio_os_row:
+                ws.merge_cells(start_row=inicio_os_row, start_column=1, end_row=ws.max_row, end_column=1)
+            os_atual = os_num
+            os_encontradas.add(os_atual)
+            col_os_val = os_atual
+            inicio_os_row = ws.max_row + 1
+        else:
+            col_os_val = ""
+
+        serv_up = item["Serv"].upper()
+        if "SUPRA" in serv_up or "DESCANSO" in serv_up:
+            rep_s_val, rep_f_val = "", ""
+        else:
+            rep_s_val = "X" if item["RepSede"] else ""
+            rep_f_val = "X" if item["RepFora"] else ""
+            horas_item = {h[:5] for h in (item["HoraApr"], item["HoraRet"], item["PNT"]) if h}
+            if horas_item and (rep_s_val or rep_f_val):
+                for idx_m, (h_pdf, lado_pdf) in enumerate(mapa_sf_exato):
+                    if horas_item.intersection(h[:5] for h in h_pdf):
+                        rep_s_val = "X" if lado_pdf == "S" else ""
+                        rep_f_val = "X" if lado_pdf == "F" else ""
+                        mapa_sf_exato.pop(idx_m)
+                        break
+
+        linha_11 = [
+            col_os_val, item["Dias"], item["LocalApr"], item["HoraApr"],
+            item["Serv"], item["LocalRet"], item["HoraRet"], item["PNT"],
+            rep_s_val, rep_f_val, item["Obs"]
+        ]
+
+        ws.append(linha_11)
+        row_num = ws.max_row
+        for c_idx in range(1, 12):
+            cell = ws.cell(row=row_num, column=c_idx)
+            cell.border = borda_fina
+            cell.font = fonte_bold if c_idx == 1 else fonte_norm
+            cell.alignment = esq if c_idx in (5, 11) else centro
+
+    if os_atual and inicio_os_row and ws.max_row > inicio_os_row:
+        ws.merge_cells(start_row=inicio_os_row, start_column=1, end_row=ws.max_row, end_column=1)
+
+    larguras = (6, 16, 10, 8, 42, 10, 8, 8, 5, 5, 22)
+    for idx_col, larg in enumerate(larguras, start=1):
+        ws.column_dimensions[openpyxl.utils.get_column_letter(idx_col)].width = larg
+
+    tot_esp = max(os_encontradas, default=120)
+    em_falta = sorted(set(range(1, tot_esp + 1)) - os_encontradas)
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue(), len(os_encontradas), tot_esp, em_falta 
 
 
 def aplicar_visual_cp(img_path="alfa-pendular-wext3_856.jpg"):
