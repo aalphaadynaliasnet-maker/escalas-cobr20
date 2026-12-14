@@ -262,11 +262,98 @@ def _parsear_unica_linha(r, os_atual, dias_atual, sede_up, lado_pdf=None):
 
 def processar_linhas_brutas(linhas, sede="COB"):
     dados, os_atual, dias_atual = [], None, ""
-    sede_up = str(sede).strip().upper()
+    col_os, col_dias, col_lapr, col_hapr, col_serv, col_lret, col_hret, col_pnt, col_reps, col_repf, col_obs = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
+    lixo = (
+        "EM VIGOR", "ALTERAÇÃO", "CATEGORIA", "DEPÓSITO",
+        "Planeamento", "Versão electrónica", "F.500.02", "Revisão e Venda",
+        "Regime de frequência", "alterações nas circulações", "Ordem de Serviço/Regime", "dem de Serviço"
+    )
+    sede_up = str(sede or "COB").strip().upper()
+
     for r in linhas:
-        item, os_atual, dias_atual = _parsear_unica_linha(r, os_atual, dias_atual, sede_up, lado_pdf=None)
-        if item:
-            dados.append(item)
+        r_raw = [str(c) if c is not None else "" for c in r]
+        r = [re.sub(r'\s+', ' ', c).strip() for c in r_raw]
+        if not any(r) or any(p in " ".join(r) for p in lixo):
+            continue
+
+        if any("Dias da Semana" in c for c in r):
+            for idx, txt in enumerate(r):
+                if txt == "OS": col_os = idx
+                elif "Dias da Semana" in txt: col_dias = idx
+                elif "Designação" in txt: col_serv = idx
+                elif "PNT" in txt: col_pnt = idx
+                elif txt == "REP":
+                    col_reps = idx
+                    col_repf = idx + 1
+            col_lapr, col_hapr = col_dias + 1, col_dias + 2
+            col_lret, col_hret = max(0, col_pnt - 2), max(0, col_pnt - 1)
+            if "REP" not in r:
+                col_reps, col_repf = col_pnt + 1, col_pnt + 2
+            col_obs = col_repf + 1
+            continue
+
+        if "S" in r and "F" in r and ("Local" in r or "Hora" in r):
+            for idx, txt in enumerate(r):
+                if txt == "S" and idx > col_pnt:
+                    col_reps = idx
+                elif txt == "F" and idx > col_reps:
+                    col_repf = idx
+                    col_obs = idx + 1
+            continue
+
+        if len(r) <= col_pnt:
+            continue
+        c_os = r[col_os]
+        if c_os.replace(".0", "").isdigit() and 1 <= int(float(c_os)) <= 365:
+            os_atual = int(float(c_os))
+        c_dias = r[col_dias]
+        if c_dias and "Dias" not in c_dias:
+            dias_atual = c_dias
+
+        if os_atual:
+            serv = r[col_serv] if len(r) > col_serv else ""
+            lapr = r[col_lapr] if len(r) > col_lapr else ""
+            hapr = r[col_hapr] if len(r) > col_hapr else ""
+            lret = r[col_lret] if len(r) > col_lret else ""
+            hret = r[col_hret] if len(r) > col_hret else ""
+            pnt = r[col_pnt] if len(r) > col_pnt else ""
+            reps = r[col_reps] if len(r) > col_reps else ""
+            repf = r[col_repf] if len(r) > col_repf else ""
+
+            obs_partes = [c for c in r[col_repf + 1:] if c and c != "*"] if len(r) > col_repf + 1 else []
+            obs = " ".join(obs_partes).strip()
+
+            # SUPRA e Descanso nunca levam X em S nem em F
+            serv_up = serv.upper()
+            if "SUPRA" in serv_up or "DESCANSO" in serv_up:
+                reps, repf = "", ""
+            else:
+                tem_x = (reps.upper() == "X") or (repf.upper() == "X") or (obs.upper() == "X") or any(c.upper() == "X" for c in r[col_pnt + 1:])
+                if obs.upper() == "X":
+                    obs = ""
+                if tem_x:
+                    lret_up = lret.strip().upper()
+                    nome_dep_sede = DEPOSITOS_CP.get(sede_up, sede_up).upper()
+                    eh_na_sede = (
+                        not lret_up
+                        or lret_up == sede_up
+                        or lret_up in nome_dep_sede
+                        or (sede_up == "COB" and "COIMBRA" in lret_up)
+                        or (sede_up == "PCA" and "PORTO" in lret_up)
+                        or (sede_up in ("LSA", "LRO") and "LISBOA" in lret_up)
+                    )
+                    reps = "X" if eh_na_sede else ""
+                    repf = "" if eh_na_sede else "X"
+                else:
+                    reps, repf = "", ""
+
+            if c_dias or serv or pnt:
+                dados.append({
+                    "OS": os_atual, "Dias": c_dias, "Dias_Efet": dias_atual,
+                    "LocalApr": lapr, "HoraApr": hapr, "Serv": serv,
+                    "LocalRet": lret, "HoraRet": hret, "PNT": pnt,
+                    "RepSede": reps == "X", "RepFora": repf == "X", "Obs": obs
+                })
     return dados
 
 
@@ -728,8 +815,8 @@ def converter_pdf_para_excel_validado(uploaded_pdf):
 
         for pag in pdf.pages:
             palavras = pag.extract_words() or []
-            cab_s = [w for w in palavras if w["text"].strip() == "S" and w["x0"] > 400 and w["top"] < 200]
-            cab_f = [w for w in palavras if w["text"].strip() == "F" and w["x0"] > 400 and w["top"] < 200]
+            cab_s = [w for w in palavras if w["text"].strip() == "S" and w["x0"] > 450 and w["top"] < 200]
+            cab_f = [w for w in palavras if w["text"].strip() == "F" and w["x0"] > 450 and w["top"] < 200]
 
             if cab_s and cab_f:
                 x_s = (cab_s[0]["x0"] + cab_s[0]["x1"]) / 2.0
@@ -737,20 +824,19 @@ def converter_pdf_para_excel_validado(uploaded_pdf):
                 limite_sf = (x_s + x_f) / 2.0
                 y_ini = max(cab_s[0]["bottom"], cab_f[0]["bottom"])
 
-                # Guarda todas as cruzes da coluna REP com a sua altura Y e o texto da linha (HoraRet / PNT)
-                xs_pag = [w for w in palavras if w["text"].strip().upper() == "X" and (x_s - 25) <= w["x0"] <= (x_f + 25) and w["top"] > y_ini]
+                xs_pag = [w for w in palavras if w["text"].strip().upper() == "X" and (x_s - 20) <= w["x0"] <= (x_f + 20) and w["top"] > y_ini]
                 for w_x in xs_pag:
                     cy = (w_x["top"] + w_x["bottom"]) / 2.0
                     cx = (w_x["x0"] + w_x["x1"]) / 2.0
                     lado = "S" if cx <= limite_sf else "F"
-                    # Apanha horas (ex: 16:30, 07:45) que estejam exatamente na mesma linha horizontal (diferença Y < 6)
                     horas_linha = [
                         w["text"].strip() for w in palavras
-                        if abs(((w["top"] + w["bottom"]) / 2.0) - cy) < 6 and re.match(r'^\d{1,2}:\d{2}', w["text"].strip())
+                        if abs(((w["top"] + w["bottom"]) / 2.0) - cy) < 5 and re.match(r'^\d{1,2}:\d{2}', w["text"].strip())
                     ]
                     mapa_sf_exato.append((tuple(horas_linha), lado))
 
-            for tabela in pag.extract_tables():
+            # Evita juntar linhas seguidas (ex: OS 46 e OS 51)
+            for tabela in pag.extract_tables({"vertical_strategy": "lines", "horizontal_strategy": "lines"}):
                 todas_linhas.extend(tabela)
 
     wb = openpyxl.Workbook()
@@ -797,18 +883,20 @@ def converter_pdf_para_excel_validado(uploaded_pdf):
         else:
             col_os_val = ""
 
-        rep_s_val = "X" if item["RepSede"] else ""
-        rep_f_val = "X" if item["RepFora"] else ""
-
-        # Procura correspondência exata pelas horas da própria linha (HoraApr / HoraRet / PNT)
-        horas_item = {h[:5] for h in (item["HoraApr"], item["HoraRet"], item["PNT"]) if h}
-        if horas_item:
-            for idx_m, (h_pdf, lado_pdf) in enumerate(mapa_sf_exato):
-                if horas_item.intersection(h[:5] for h in h_pdf):
-                    rep_s_val = "X" if lado_pdf == "S" else ""
-                    rep_f_val = "X" if lado_pdf == "F" else ""
-                    mapa_sf_exato.pop(idx_m)
-                    break
+        serv_up = item["Serv"].upper()
+        if "SUPRA" in serv_up or "DESCANSO" in serv_up:
+            rep_s_val, rep_f_val = "", ""
+        else:
+            rep_s_val = "X" if item["RepSede"] else ""
+            rep_f_val = "X" if item["RepFora"] else ""
+            horas_item = {h[:5] for h in (item["HoraApr"], item["HoraRet"], item["PNT"]) if h}
+            if horas_item and (rep_s_val or rep_f_val):
+                for idx_m, (h_pdf, lado_pdf) in enumerate(mapa_sf_exato):
+                    if horas_item.intersection(h[:5] for h in h_pdf):
+                        rep_s_val = "X" if lado_pdf == "S" else ""
+                        rep_f_val = "X" if lado_pdf == "F" else ""
+                        mapa_sf_exato.pop(idx_m)
+                        break
 
         linha_11 = [
             col_os_val, item["Dias"], item["LocalApr"], item["HoraApr"],
