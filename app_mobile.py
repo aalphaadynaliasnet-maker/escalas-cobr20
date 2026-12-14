@@ -333,7 +333,7 @@ def processar_linhas_brutas(linhas, sede="COB"):
                 if i_hret > 0:
                     lret = cauda[i_hret - 1]
                 resto_dir = cauda[i_pnt + 1:]
-                        elif len(idx_horas) == 1:
+            elif len(idx_horas) == 1:
                 i_h = idx_horas[0]
                 if "SUPRA" in serv.upper() or "DESCANSO" in serv.upper() or hapr:
                     # É PNT (ex: SUPRA 08:00, ou turno que tem HoraApr mas não tem HoraRet como OS 17 dia 7)
