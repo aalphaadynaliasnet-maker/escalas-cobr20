@@ -715,7 +715,7 @@ def converter_pdf_para_excel_validado(uploaded_pdf):
     bytes_data = uploaded_pdf.read()
     todas_linhas = []
     data_vigor, num_alt, cod_esc = "22/11/2026", "ALTERAÇÃO", "ORV_CP"
-    cruzes_por_linha = []
+    mapa_sf_exato = []
 
     with pdfplumber.open(io.BytesIO(bytes_data)) as pdf:
         txt_p1 = pdf.pages[0].extract_text() or ""
@@ -728,7 +728,6 @@ def converter_pdf_para_excel_validado(uploaded_pdf):
 
         for pag in pdf.pages:
             palavras = pag.extract_words() or []
-            # 1. Localiza os cabeçalhos S e F apenas na zona direita da tabela (x > 400)
             cab_s = [w for w in palavras if w["text"].strip() == "S" and w["x0"] > 400 and w["top"] < 200]
             cab_f = [w for w in palavras if w["text"].strip() == "F" and w["x0"] > 400 and w["top"] < 200]
 
@@ -736,19 +735,20 @@ def converter_pdf_para_excel_validado(uploaded_pdf):
                 x_s = (cab_s[0]["x0"] + cab_s[0]["x1"]) / 2.0
                 x_f = (cab_f[0]["x0"] + cab_f[0]["x1"]) / 2.0
                 limite_sf = (x_s + x_f) / 2.0
-                y_inicio_tabela = max(cab_s[0]["bottom"], cab_f[0]["bottom"])
+                y_ini = max(cab_s[0]["bottom"], cab_f[0]["bottom"])
 
-                # 2. Apanha todas as cruzes 'X' isoladas na coluna REP abaixo do cabeçalho
-                xs_pag = [
-                    w for w in palavras
-                    if w["text"].strip().upper() == "X"
-                    and (x_s - 25) <= w["x0"] <= (x_f + 25)
-                    and w["top"] > y_inicio_tabela
-                ]
-                xs_pag.sort(key=lambda w: w["top"])
-                for w in xs_pag:
-                    centro_x = (w["x0"] + w["x1"]) / 2.0
-                    cruzes_por_linha.append("S" if centro_x <= limite_sf else "F")
+                # Guarda todas as cruzes da coluna REP com a sua altura Y e o texto da linha (HoraRet / PNT)
+                xs_pag = [w for w in palavras if w["text"].strip().upper() == "X" and (x_s - 25) <= w["x0"] <= (x_f + 25) and w["top"] > y_ini]
+                for w_x in xs_pag:
+                    cy = (w_x["top"] + w_x["bottom"]) / 2.0
+                    cx = (w_x["x0"] + w_x["x1"]) / 2.0
+                    lado = "S" if cx <= limite_sf else "F"
+                    # Apanha horas (ex: 16:30, 07:45) que estejam exatamente na mesma linha horizontal (diferença Y < 6)
+                    horas_linha = [
+                        w["text"].strip() for w in palavras
+                        if abs(((w["top"] + w["bottom"]) / 2.0) - cy) < 6 and re.match(r'^\d{1,2}:\d{2}', w["text"].strip())
+                    ]
+                    mapa_sf_exato.append((tuple(horas_linha), lado))
 
             for tabela in pag.extract_tables():
                 todas_linhas.extend(tabela)
@@ -784,7 +784,6 @@ def converter_pdf_para_excel_validado(uploaded_pdf):
     sede_conv = cod_esc[:3] if len(cod_esc) >= 3 else "COB"
     dados_extraidos = processar_linhas_brutas(todas_linhas, sede=sede_conv)
     os_encontradas, os_atual, inicio_os_row = set(), None, None
-    idx_x = 0
 
     for item in dados_extraidos:
         os_num = item["OS"]
@@ -798,29 +797,23 @@ def converter_pdf_para_excel_validado(uploaded_pdf):
         else:
             col_os_val = ""
 
-        # Usa exclusivamente a leitura geométrica do PDF (S vs F) pela ordem vertical
-        tem_cruz = item["RepSede"] or item["RepFora"]
-        if tem_cruz and idx_x < len(cruzes_por_linha):
-            lado = cruzes_por_linha[idx_x]
-            idx_x += 1
-            rep_s_val = "X" if lado == "S" else ""
-            rep_f_val = "X" if lado == "F" else ""
-        else:
-            rep_s_val = "X" if item["RepSede"] else ""
-            rep_f_val = "X" if item["RepFora"] else ""
+        rep_s_val = "X" if item["RepSede"] else ""
+        rep_f_val = "X" if item["RepFora"] else ""
+
+        # Procura correspondência exata pelas horas da própria linha (HoraApr / HoraRet / PNT)
+        horas_item = {h[:5] for h in (item["HoraApr"], item["HoraRet"], item["PNT"]) if h}
+        if horas_item:
+            for idx_m, (h_pdf, lado_pdf) in enumerate(mapa_sf_exato):
+                if horas_item.intersection(h[:5] for h in h_pdf):
+                    rep_s_val = "X" if lado_pdf == "S" else ""
+                    rep_f_val = "X" if lado_pdf == "F" else ""
+                    mapa_sf_exato.pop(idx_m)
+                    break
 
         linha_11 = [
-            col_os_val,
-            item["Dias"],
-            item["LocalApr"],
-            item["HoraApr"],
-            item["Serv"],
-            item["LocalRet"],
-            item["HoraRet"],
-            item["PNT"],
-            rep_s_val,
-            rep_f_val,
-            item["Obs"]
+            col_os_val, item["Dias"], item["LocalApr"], item["HoraApr"],
+            item["Serv"], item["LocalRet"], item["HoraRet"], item["PNT"],
+            rep_s_val, rep_f_val, item["Obs"]
         ]
 
         ws.append(linha_11)
