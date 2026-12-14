@@ -310,42 +310,65 @@ def processar_linhas_brutas(linhas, sede="COB"):
         if c_dias and "Dias" not in c_dias:
             dias_atual = c_dias
 
-        if os_atual:
-            serv = r[col_serv] if len(r) > col_serv else ""
-            lapr = r[col_lapr] if len(r) > col_lapr else ""
-            hapr = r[col_hapr] if len(r) > col_hapr else ""
-            lret = r[col_lret] if len(r) > col_lret else ""
-            hret = r[col_hret] if len(r) > col_hret else ""
-            pnt = r[col_pnt] if len(r) > col_pnt else ""
-            reps = r[col_reps] if len(r) > col_reps else ""
-            repf = r[col_repf] if len(r) > col_repf else ""
+                if os_atual:
+            # Remove a coluna fantasma do asterisco azul '*' que o pdfplumber cria antes de Ret. Prevista
+            r_limpo = [c for c in r if c != "*"]
+            # Ajusta índices após remover o '*'
+            serv = r_limpo[4] if len(r_limpo) > 4 else ""
+            lapr = r_limpo[2] if len(r_limpo) > 2 else ""
+            hapr = r_limpo[3] if len(r_limpo) > 3 else ""
 
-            obs_partes = [c for c in r[col_repf + 1:] if c and c != "*"] if len(r) > col_repf + 1 else []
-            obs = " ".join(obs_partes).strip()
+            # Procura a assinatura da direita para a esquerda: PNT (HH:MM) e opcionalmente HoraRet (HH:MM) + LocalRet
+            lret, hret, pnt, reps, repf, obs = "", "", "", "", "", ""
+            cauda = r_limpo[5:] if len(r_limpo) > 5 else []
 
-            # SUPRA e Descanso nunca levam X em S nem em F
+            # Identifica todos os horários HH:MM na cauda (HoraRet e PNT)
+            idx_horas = [i for i, val in enumerate(cauda) if re.match(r'^\d{1,2}:\d{2}$', val)]
+
+            if len(idx_horas) >= 2:
+                # Tem HoraRet (primeiro HH:MM) e PNT (segundo HH:MM)
+                i_hret, i_pnt = idx_horas[0], idx_horas[1]
+                hret = cauda[i_hret]
+                pnt = cauda[i_pnt]
+                if i_hret > 0:
+                    lret = cauda[i_hret - 1]
+                resto_dir = cauda[i_pnt + 1:]
+            elif len(idx_horas) == 1:
+                # Só tem 1 horário HH:MM na cauda: é PNT (ex: SUPRA 08:00, ou turno que acaba sem HoraRet como OS 17 dia 7)
+                i_pnt = idx_horas[0]
+                pnt = cauda[i_pnt]
+                if i_pnt > 0 and cauda[i_pnt - 1].upper() != "X":
+                    lret = cauda[i_pnt - 1]
+                resto_dir = cauda[i_pnt + 1:]
+            else:
+                resto_dir = cauda
+
+            # Analisa o que sobrou à direita do PNT (cruzes X e Obs)
+            obs_list = []
+            tem_x = False
+            for val in resto_dir:
+                if val.upper() == "X":
+                    tem_x = True
+                else:
+                    obs_list.append(val)
+            obs = " ".join(obs_list).strip()
+
             serv_up = serv.upper()
             if "SUPRA" in serv_up or "DESCANSO" in serv_up:
                 reps, repf = "", ""
-            else:
-                tem_x = (reps.upper() == "X") or (repf.upper() == "X") or (obs.upper() == "X") or any(c.upper() == "X" for c in r[col_pnt + 1:])
-                if obs.upper() == "X":
-                    obs = ""
-                if tem_x:
-                    lret_up = lret.strip().upper()
-                    nome_dep_sede = DEPOSITOS_CP.get(sede_up, sede_up).upper()
-                    eh_na_sede = (
-                        not lret_up
-                        or lret_up == sede_up
-                        or lret_up in nome_dep_sede
-                        or (sede_up == "COB" and "COIMBRA" in lret_up)
-                        or (sede_up == "PCA" and "PORTO" in lret_up)
-                        or (sede_up in ("LSA", "LRO") and "LISBOA" in lret_up)
-                    )
-                    reps = "X" if eh_na_sede else ""
-                    repf = "" if eh_na_sede else "X"
-                else:
-                    reps, repf = "", ""
+            elif tem_x:
+                lret_up = lret.strip().upper()
+                nome_dep_sede = DEPOSITOS_CP.get(sede_up, sede_up).upper()
+                eh_na_sede = (
+                    not lret_up
+                    or lret_up == sede_up
+                    or lret_up in nome_dep_sede
+                    or (sede_up == "COB" and "COIMBRA" in lret_up)
+                    or (sede_up == "PCA" and "PORTO" in lret_up)
+                    or (sede_up in ("LSA", "LRO") and "LISBOA" in lret_up)
+                )
+                reps = "X" if eh_na_sede else ""
+                repf = "" if eh_na_sede else "X"
 
             if c_dias or serv or pnt:
                 dados.append({
