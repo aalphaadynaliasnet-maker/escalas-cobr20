@@ -333,13 +333,19 @@ def processar_linhas_brutas(linhas, sede="COB"):
                 if i_hret > 0:
                     lret = cauda[i_hret - 1]
                 resto_dir = cauda[i_pnt + 1:]
-            elif len(idx_horas) == 1:
-                # Só tem 1 horário HH:MM na cauda: é PNT (ex: SUPRA 08:00, ou turno que acaba sem HoraRet como OS 17 dia 7)
-                i_pnt = idx_horas[0]
-                pnt = cauda[i_pnt]
-                if i_pnt > 0 and cauda[i_pnt - 1].upper() != "X":
-                    lret = cauda[i_pnt - 1]
-                resto_dir = cauda[i_pnt + 1:]
+                        elif len(idx_horas) == 1:
+                i_h = idx_horas[0]
+                if "SUPRA" in serv.upper() or "DESCANSO" in serv.upper() or hapr:
+                    # É PNT (ex: SUPRA 08:00, ou turno que tem HoraApr mas não tem HoraRet como OS 17 dia 7)
+                    pnt = cauda[i_h]
+                    if i_h > 0 and cauda[i_h - 1].upper() != "X":
+                        lret = cauda[i_h - 1]
+                else:
+                    # É sub-linha de madrugada sem HoraApr (ex: 16830 FFO -> FFO 00:17): o horário é HoraRet!
+                    hret = cauda[i_h]
+                    if i_h > 0 and cauda[i_h - 1].upper() != "X":
+                        lret = cauda[i_h - 1]
+                resto_dir = cauda[i_h + 1:]
             else:
                 resto_dir = cauda
 
@@ -359,16 +365,21 @@ def processar_linhas_brutas(linhas, sede="COB"):
             elif tem_x:
                 lret_up = lret.strip().upper()
                 nome_dep_sede = DEPOSITOS_CP.get(sede_up, sede_up).upper()
-                eh_na_sede = (
-                    not lret_up
-                    or lret_up == sede_up
-                    or lret_up in nome_dep_sede
-                    or (sede_up == "COB" and "COIMBRA" in lret_up)
-                    or (sede_up == "PCA" and "PORTO" in lret_up)
-                    or (sede_up in ("LSA", "LRO") and "LISBOA" in lret_up)
-                )
+                # Se não tem LocalRet nem HoraRet (ex: OS 17 dia 7, OS 37, OS 41, OS 98), o PDF marca F (Fora)
+                if not lret_up and not hret:
+                    eh_na_sede = False
+                else:
+                    eh_na_sede = (
+                        not lret_up
+                        or lret_up == sede_up
+                        or lret_up in nome_dep_sede
+                        or (sede_up == "COB" and "COIMBRA" in lret_up)
+                        or (sede_up == "PCA" and "PORTO" in lret_up)
+                        or (sede_up in ("LSA", "LRO") and "LISBOA" in lret_up)
+                    )
                 reps = "X" if eh_na_sede else ""
                 repf = "" if eh_na_sede else "X"
+
 
             if c_dias or serv or pnt:
                 dados.append({
